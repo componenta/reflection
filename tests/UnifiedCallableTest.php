@@ -249,3 +249,76 @@ test('uncached callable reflectors and snapshots release captured objects after 
     expect($weakSubject->get())->toBeNull()
         ->and($weakClosure->get())->toBeNull();
 });
+
+
+test('rejects relative string routes admitted by the native parameter scope without autoload', function (): void {
+    $loads = [];
+    $loader = static function (string $class) use (&$loads): void {
+        if (in_array(strtolower(ltrim($class, '\\')), ['self', 'parent', 'static'], true)) {
+            $loads[] = $class;
+            throw new \LogicException('Relative callable owner must never reach autoload.');
+        }
+    };
+    spl_autoload_register($loader);
+    // Some native callable forms produce deprecation diagnostics during type
+    // validation, before the library can inspect the supplied value.
+    set_error_handler(static function (int $level, string $message): bool {
+        return $level === E_DEPRECATED && str_starts_with($message, 'Callables of the form ');
+    });
+    try {
+        foreach (['self::clearReflectors', 'static::clearReflectors', 'SELF::clearReflectors'] as $route) {
+            expect(fn () => Reflection::callable($route))->toThrow(\TypeError::class)
+                ->and(CallableInspector::tryInspect($route, allowDeprecatedForms: false))->toBeNull()
+                ->and(Reflection::tryCallable($route))->toBeNull();
+        }
+        expect($loads)->toBe([]);
+    } finally {
+        restore_error_handler();
+        spl_autoload_unregister($loader);
+    }
+});
+
+#[\Attribute(\Attribute::TARGET_FUNCTION)]
+final class FreshMetadata
+{
+    public function __construct(public \stdClass $value = new \stdClass()) {}
+}
+
+test('attribute definitions do not keep cached closures alive or reuse attribute instances', function (): void {
+    $subject = new Handler();
+    $closure = #[FreshMetadata] static fn () => $subject;
+    $weakClosure = \WeakReference::create($closure);
+    $weakSubject = \WeakReference::create($subject);
+    $reflector = Reflection::callable($closure);
+    $weakReflector = \WeakReference::create($reflector);
+
+    $first = Reflection::getFirstMetadata($reflector, FreshMetadata::class);
+    $second = Reflection::getFirstMetadata($reflector, FreshMetadata::class);
+    expect($first)->not->toBe($second)
+        ->and($first->value)->not->toBe($second->value)
+        ->and(Reflection::hasMetadata($reflector, FreshMetadata::class))->toBeTrue();
+
+    $first->value->changed = true;
+    expect(isset($second->value->changed))->toBeFalse();
+    unset($first, $second, $reflector, $closure, $subject);
+    gc_collect_cycles();
+
+    expect($weakReflector->get())->toBeNull()
+        ->and($weakClosure->get())->toBeNull()
+        ->and($weakSubject->get())->toBeNull();
+});
+
+test('uncached callable reflection cannot mutate the cached native declaration', function (): void {
+    Reflection::clearReflectors();
+    $route = [Handler::class, 'run'];
+    $cached = Reflection::callable($route);
+    $fresh = Reflection::tryCallable($route, cached: false);
+    expect($fresh::class)->toBe(ReflectionMethod::class)
+        ->and($fresh)->not->toBe($cached);
+
+    $fresh->__construct(Handler::class, '__invoke');
+    expect($fresh->getName())->toBe('__invoke')
+        ->and($cached->getName())->toBe('run')
+        ->and(Reflection::callable($route))->toBe($cached)
+        ->and(Reflection::tryCallable($route, cached: false)->getName())->toBe('run');
+});

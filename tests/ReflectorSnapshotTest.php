@@ -160,3 +160,29 @@ test('preserves scoped anonymous closure metadata without claiming recoverable c
         ->and(ReflectorSnapshot::methodDeclaration($declaration))->toBeNull()
         ->and(ReflectorSnapshot::sameDeclaration($parameter, $copy))->toBeFalse();
 });
+
+
+class StaticLookupBase
+{
+    public static function called(): string { return static::class; }
+}
+
+final class StaticLookupChild extends StaticLookupBase {}
+final class StaticLookupUnrelated
+{
+    public static function called(): string { return static::class; }
+}
+
+test('explicit lookup class retains late static binding without changing declaration identity', function (): void {
+    $source = new ReflectionMethod(StaticLookupChild::class, 'called');
+    $declaration = ReflectorSnapshot::methodDeclaration($source);
+    $withLookup = ReflectorSnapshot::methodDeclaration($source, new ReflectionClass(StaticLookupChild::class));
+    $unrelated = ReflectorSnapshot::methodDeclaration($source, new ReflectionClass(StaticLookupUnrelated::class));
+
+    expect($source->invoke(null))->toBe(StaticLookupChild::class)
+        ->and($declaration->invoke(null))->toBe(StaticLookupBase::class)
+        ->and($withLookup->invoke(null))->toBe(StaticLookupChild::class)
+        ->and($unrelated->invoke(null))->toBe(StaticLookupBase::class)
+        ->and(ReflectorSnapshot::sameDeclaration($source, $withLookup))->toBeTrue()
+        ->and(ReflectorSnapshot::sameDeclaration($source, $declaration))->toBeTrue();
+});

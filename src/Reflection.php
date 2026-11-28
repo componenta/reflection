@@ -27,6 +27,7 @@ use WeakMap;
 use WeakReference;
 
 use function Componenta\Reflection\Internal\capture_callable;
+use function Componenta\Reflection\Internal\has_relative_callable_owner;
 use function Componenta\Reflection\Internal\inspect_callable;
 
 final class Reflection
@@ -128,6 +129,10 @@ final class Reflection
                     __METHOD__,
                 ));
             }
+        } elseif (is_string($callable) && has_relative_callable_owner($callable)) {
+            // PHP validates the native callable parameter in this class's scope.
+            // Do not interpret relative names against the library or autoload them.
+            throw new TypeError('Relative callable owners require an explicitly captured Closure.');
         }
 
         return self::reflectCallable($callable);
