@@ -414,10 +414,6 @@ final class Reflection
         return [$className, $reflector, $definitions, $ownerName];
     }
 
-    /** @var class-string */
-        return $getName->invoke($reflector);
-    }
-
     /**
      * @param ReflectionClass<covariant object> $reflector
      * @param class-string $ownerName
