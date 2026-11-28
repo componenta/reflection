@@ -38,19 +38,28 @@ final class CallableInspector
      * Return the validated route, or null for a native miss.
      * The mixed native return avoids a second PHP callable type check.
      * Application autoloader exceptions are never converted to misses.
+     * Native qualified pairs can require capture before direct invocation.
+     * Set allowDeprecatedForms to false to reject them before native diagnostics.
      *
      * @return callable|null
      */
-    public static function tryInspect(mixed $value, bool $deferAbstractDispatch = true): mixed
-    {
+    public static function tryInspect(
+        mixed $value,
+        bool $deferAbstractDispatch = true,
+        bool $allowDeprecatedForms = true,
+    ): mixed {
         if ($value instanceof Closure) {
             return $value;
         }
         if (is_array($value)) {
-            if (count($value) !== 2 || !isset($value[0], $value[1])) {
+            $value = self::methodPair($value, $allowDeprecatedForms);
+            if ($value === null) {
                 return null;
             }
-            $value = self::snapshot($value);
+        } elseif (!is_string($value) && !is_object($value)) {
+            return null;
+        } elseif (!$allowDeprecatedForms && is_string($value) && self::hasRelativeOwner($value)) {
+            return null;
         }
 
         /** @var (Closure(mixed): bool)|null $probe */
@@ -80,26 +89,34 @@ final class CallableInspector
         }
     }
 
-    public static function isCallable(mixed $value): bool
+    public static function isCallable(mixed $value, bool $allowDeprecatedForms = true): bool
     {
-        return self::tryInspect($value) !== null;
+        return self::tryInspect($value, allowDeprecatedForms: $allowDeprecatedForms) !== null;
     }
 
     /**
      * Capture the selected native callable without granting library class scope.
-     * Native qualified forms retain PHP's behavior, including deprecation diagnostics.
+     * Native qualified forms retain PHP's behavior, including deprecation diagnostics,
+     * unless explicitly rejected with allowDeprecatedForms: false.
      * Existing closures are returned unchanged.
      */
-    public static function tryCapture(mixed $value, bool $deferAbstractDispatch = true): ?Closure
-    {
+    public static function tryCapture(
+        mixed $value,
+        bool $deferAbstractDispatch = true,
+        bool $allowDeprecatedForms = true,
+    ): ?Closure {
         if ($value instanceof Closure) {
             return $value;
         }
         if (is_array($value)) {
-            if (count($value) !== 2 || !isset($value[0], $value[1])) {
+            $value = self::methodPair($value, $allowDeprecatedForms);
+            if ($value === null) {
                 return null;
             }
-            $value = self::snapshot($value);
+        } elseif (!is_string($value) && !is_object($value)) {
+            return null;
+        } elseif (!$allowDeprecatedForms && is_string($value) && self::hasRelativeOwner($value)) {
+            return null;
         }
 
         /** @var (Closure(mixed, bool): ?Closure)|null $capture */
@@ -146,6 +163,42 @@ final class CallableInspector
         );
 
         return $capture($value, $deferAbstractDispatch);
+    }
+
+    /**
+     * @param array<array-key, mixed> $value
+     * @return array{0: object|string, 1: string}|null
+     */
+    private static function methodPair(array $value, bool $allowDeprecatedForms): ?array
+    {
+        if (count($value) !== 2 || !isset($value[0], $value[1])) {
+            return null;
+        }
+
+        $owner = $value[0];
+        $method = $value[1];
+        if ((!is_string($owner) && !is_object($owner)) || !is_string($method)) {
+            return null;
+        }
+        if (!$allowDeprecatedForms && (str_contains($method, '::')
+            || (is_string($owner) && self::isRelativeOwner($owner)))
+        ) {
+            return null;
+        }
+
+        // Select both slots before any probe can autoload application code.
+        return array_key_first($value) === 0 ? [$owner, $method] : [1 => $method, 0 => $owner];
+    }
+
+    private static function hasRelativeOwner(string $value): bool
+    {
+        $separator = strrpos($value, '::');
+        return $separator !== false && self::isRelativeOwner(substr($value, 0, $separator));
+    }
+
+    private static function isRelativeOwner(string $owner): bool
+    {
+        return in_array(strtolower(ltrim($owner, '\\')), ['self', 'parent', 'static'], true);
     }
 
     /** A captured magic route has no concrete callable declaration to inspect. */

@@ -132,3 +132,70 @@ test('only defers native abstract dispatch errors and retains strict mode', func
         spl_autoload_unregister($loader);
     }
 });
+
+class QualifiedParent
+{
+    public static function target(): string { return 'parent'; }
+}
+
+final class QualifiedChild extends QualifiedParent
+{
+    public static function target(): string { return 'child'; }
+}
+
+test('supports explicit rejection of deprecated callable forms before native diagnostics', function (): void {
+    $route = [QualifiedChild::class, QualifiedParent::class . '::target'];
+    $ordinary = [QualifiedChild::class, 'target'];
+    $warnings = [];
+    set_error_handler(static function (int $level, string $message) use (&$warnings): bool {
+        if ($level === E_DEPRECATED && str_starts_with($message, 'Callables of the form ')) {
+            $warnings[] = $message;
+            return true;
+        }
+        return false;
+    });
+    try {
+        expect(CallableInspector::tryInspect($route, allowDeprecatedForms: false))->toBeNull()
+            ->and(CallableInspector::tryCapture($route, allowDeprecatedForms: false))->toBeNull()
+            ->and(CallableInspector::isCallable($route, allowDeprecatedForms: false))->toBeFalse()
+            ->and(CallableInspector::tryInspect('self::target', allowDeprecatedForms: false))->toBeNull()
+            ->and(CallableInspector::tryCapture(['parent', 'target'], allowDeprecatedForms: false))->toBeNull()
+            ->and(CallableInspector::tryInspect($ordinary, allowDeprecatedForms: false))->toBe($ordinary)
+            ->and(CallableInspector::tryCapture($ordinary, allowDeprecatedForms: false)())->toBe('child')
+            ->and($warnings)->toBe([]);
+
+        expect(CallableInspector::tryInspect($route))->toBe($route)
+            ->and(CallableInspector::tryCapture($route)())->toBe('parent')
+            ->and($warnings)->not->toBeEmpty();
+    } finally {
+        restore_error_handler();
+    }
+});
+
+test('strict native mode keeps class aliases containing separators', function (): void {
+    $alias = QualifiedChild::class . '::Alias';
+    class_alias(QualifiedChild::class, $alias);
+    $route = $alias . '::target';
+
+    expect(CallableInspector::tryInspect($route, allowDeprecatedForms: false))->toBe($route)
+        ->and(CallableInspector::tryCapture($route, allowDeprecatedForms: false)())->toBe('child')
+        ->and(CallableInspector::tryCapture([$alias, 'target'], allowDeprecatedForms: false)())->toBe('child');
+});
+
+test('rejects non-callable native shapes without autoloading arbitrary owners', function (): void {
+    $missing = __NAMESPACE__ . '\\InvalidShape';
+    $loader = static function (string $class) use ($missing): void {
+        if ($class === $missing) {
+            throw new \LogicException('Malformed native callable triggered autoload.');
+        }
+    };
+    spl_autoload_register($loader);
+    try {
+        foreach ([null, false, 1, [], [$missing, 42], [0 => $missing, 2 => 'run'], [$missing, 'run', 3]] as $candidate) {
+            expect(CallableInspector::tryInspect($candidate))->toBeNull()
+                ->and(CallableInspector::tryCapture($candidate))->toBeNull();
+        }
+    } finally {
+        spl_autoload_unregister($loader);
+    }
+});
