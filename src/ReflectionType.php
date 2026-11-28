@@ -14,6 +14,8 @@ use ReflectionUnionType;
 use Stringable;
 use TypeError;
 
+use function Componenta\Reflection\Internal\inspect_callable;
+
 /**
  * Utilities for inspecting, matching and performing simple native PHP type coercion.
  *
@@ -178,7 +180,7 @@ final class ReflectionType
             'string' => $strict ? is_string($var) : is_string($var) || $var instanceof Stringable,
             'false' => $var === false,
             'true' => $var === true,
-            'callable' => CallableInspector::tryInspect($var) !== null,
+            'callable' => inspect_callable($var) !== null,
             'iterable' => is_iterable($var),
             'resource' => is_resource($var),
             'never', 'void' => false,
@@ -252,7 +254,7 @@ final class ReflectionType
             'array' => is_array($value) || is_iterable($value) || $value instanceof Arrayable,
             'object' => is_object($value) || is_array($value),
             'iterable' => is_iterable($value),
-            'callable' => CallableInspector::tryInspect($value) !== null,
+            'callable' => inspect_callable($value) !== null,
             'null', 'false', 'true', 'resource' => self::matchBuiltinType($type->getName(), $value, strict: true),
             'never', 'void' => false,
             default => self::matchBuiltinType($type->getName(), $value, strict: true),
@@ -291,7 +293,7 @@ final class ReflectionType
             }
 
             // Return the validated pair when the callable branch matches.
-            if ($callableMember !== null && ($callable = CallableInspector::tryInspect($value)) !== null) {
+            if ($callableMember !== null && ($callable = inspect_callable($value)) !== null) {
                 return $callable;
             }
 
@@ -346,7 +348,7 @@ final class ReflectionType
                 ?? throw self::coercionException($type, $value);
         }
         if ($name === 'callable') {
-            return CallableInspector::tryInspect($value) ?? throw self::coercionException($type, $value);
+            return inspect_callable($value) ?? throw self::coercionException($type, $value);
         }
 
         if (!self::canCoerceNamedType($type, $value, $scope)) {

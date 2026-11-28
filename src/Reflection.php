@@ -25,6 +25,9 @@ use TypeError;
 use WeakMap;
 use WeakReference;
 
+use function Componenta\Reflection\Internal\capture_callable;
+use function Componenta\Reflection\Internal\inspect_callable;
+
 final class Reflection
 {
     private const int METADATA_MISS_CACHE_LIMIT = 16;
@@ -99,7 +102,7 @@ final class Reflection
     /** @return ReflectionFunctionAbstract|ReflectionClass<covariant object>|null */
     public static function reflect(mixed $value): ReflectionFunctionAbstract|ReflectionClass|ReflectionObject|null
     {
-        $callable = CallableInspector::tryInspect($value);
+        $callable = inspect_callable($value);
         if ($callable !== null) {
             try {
                 return self::reflectCallable($callable);
@@ -119,7 +122,7 @@ final class Reflection
     public static function callable(callable|array $callable): ReflectionFunctionAbstract
     {
         if (is_array($callable)) {
-            $callable = CallableInspector::tryInspect($callable, deferAbstractDispatch: false);
+            $callable = inspect_callable($callable, deferAbstractDispatch: false);
             if ($callable === null) {
                 throw new TypeError(sprintf(
                     '%s(): Argument #1 ($callable) must be of type callable, array given.',
@@ -138,7 +141,7 @@ final class Reflection
      */
     public static function tryCallable(mixed $value, bool $cached = true): ?ReflectionFunctionAbstract
     {
-        $callable = CallableInspector::tryInspect($value);
+        $callable = inspect_callable($value);
         if ($callable === null) {
             return null;
         }
@@ -567,7 +570,7 @@ final class Reflection
     private static function qualifiedMethod(callable $callable, bool $staticOwner, bool $cached): ReflectionFunction
     {
         // Native capture preserves which ancestor and called scope PHP selected.
-        $closure = CallableInspector::tryCapture($callable, deferAbstractDispatch: false)
+        $closure = capture_callable($callable, deferAbstractDispatch: false)
             ?? throw new UnreflectableCallable('Qualified callable has no concrete method to reflect.');
         if (is_array($callable) && $closure === $callable[0]) {
             return self::closure($closure, $cached);

@@ -5,11 +5,11 @@ declare(strict_types=1);
 namespace Componenta\Reflection;
 
 use Closure;
-use Error;
 use ReflectionFunction;
 use ReflectionFunctionAbstract;
 use ReflectionMethod;
-use TypeError;
+use function Componenta\Reflection\Internal\capture_callable;
+use function Componenta\Reflection\Internal\inspect_callable;
 
 /** Native callable inspection without container resolution or invocation. */
 final class CallableInspector
@@ -48,46 +48,12 @@ final class CallableInspector
         bool $deferAbstractDispatch = true,
         bool $allowDeprecatedForms = true,
     ): mixed {
-        if ($value instanceof Closure) {
-            return $value;
-        }
-        if (is_array($value)) {
-            $value = self::methodPair($value, $allowDeprecatedForms);
-            if ($value === null) {
-                return null;
-            }
-        } elseif (!is_string($value) && !is_object($value)) {
-            return null;
-        } elseif (!$allowDeprecatedForms && is_string($value) && self::hasRelativeOwner($value)) {
-            return null;
-        }
-
-        /** @var (Closure(mixed): (callable|null))|null $probe */
-        static $probe = null;
-        $probe ??= Closure::bind(
-            static fn (mixed $candidate): mixed => is_callable($candidate) ? $candidate : null,
-            null,
-            null,
-        );
-
-        try {
-            return $probe($value);
-        } catch (Error $error) {
-            if (!$deferAbstractDispatch
-                || $error::class !== Error::class
-                || $error->getFile() !== __FILE__
-                || ($error->getTrace()[0]['function'] ?? null) !== 'is_callable'
-                || !str_starts_with($error->getMessage(), 'Cannot call abstract method ')
-            ) {
-                throw $error;
-            }
-            return null;
-        }
+        return inspect_callable($value, $deferAbstractDispatch, $allowDeprecatedForms);
     }
 
     public static function isCallable(mixed $value, bool $allowDeprecatedForms = true): bool
     {
-        return self::tryInspect($value, allowDeprecatedForms: $allowDeprecatedForms) !== null;
+        return inspect_callable($value, allowDeprecatedForms: $allowDeprecatedForms) !== null;
     }
 
     /**
@@ -101,100 +67,7 @@ final class CallableInspector
         bool $deferAbstractDispatch = true,
         bool $allowDeprecatedForms = true,
     ): ?Closure {
-        if ($value instanceof Closure) {
-            return $value;
-        }
-        if (is_array($value)) {
-            $value = self::methodPair($value, $allowDeprecatedForms);
-            if ($value === null) {
-                return null;
-            }
-        } elseif (!is_string($value) && !is_object($value)) {
-            return null;
-        } elseif (!$allowDeprecatedForms && is_string($value) && self::hasRelativeOwner($value)) {
-            return null;
-        }
-
-        /** @var (Closure(mixed, bool): ?Closure)|null $capture */
-        static $capture = null;
-        $capture ??= Closure::bind(
-            static function (mixed $candidate, bool $defer): ?Closure {
-                try {
-                    // The native operation itself validates mixed input; do not probe twice.
-                    $line = __LINE__ + 2;
-                    // @phpstan-ignore argument.type (Invalid native routes are handled below.)
-                    return Closure::fromCallable($candidate);
-                } catch (Error $error) {
-                    $origin = $error->getTrace()[0] ?? [];
-                    if ($error->getFile() !== __FILE__ || $error->getLine() !== $line
-                        || ($origin['class'] ?? null) !== Closure::class
-                        || $origin['function'] !== 'fromCallable'
-                        || ($origin['file'] ?? null) !== __FILE__
-                        || ($origin['line'] ?? null) !== $line
-                    ) {
-                        throw $error;
-                    }
-                    if ($error instanceof TypeError) {
-                        $previous = $error->getPrevious();
-                        if ($previous === null) {
-                            return null;
-                        }
-                        $error = $previous;
-                    }
-                    $origin = $error->getTrace()[0] ?? [];
-                    if ($defer && $error::class === Error::class
-                        && $error->getFile() === __FILE__ && $error->getLine() === $line
-                        && ($origin['class'] ?? null) === Closure::class
-                        && $origin['function'] === 'fromCallable'
-                        && ($origin['file'] ?? null) === __FILE__ && ($origin['line'] ?? null) === $line
-                        && str_starts_with($error->getMessage(), 'Cannot call abstract method ')
-                    ) {
-                        return null;
-                    }
-                    throw $error;
-                }
-            },
-            null,
-            null,
-        );
-
-        return $capture($value, $deferAbstractDispatch);
-    }
-
-    /**
-     * @param array<array-key, mixed> $value
-     * @return array{0: object|string, 1: string}|null
-     */
-    private static function methodPair(array $value, bool $allowDeprecatedForms): ?array
-    {
-        if (count($value) !== 2 || !isset($value[0], $value[1])) {
-            return null;
-        }
-
-        $owner = $value[0];
-        $method = $value[1];
-        if ((!is_string($owner) && !is_object($owner)) || !is_string($method)) {
-            return null;
-        }
-        if (!$allowDeprecatedForms && (str_contains($method, '::')
-            || (is_string($owner) && self::isRelativeOwner($owner)))
-        ) {
-            return null;
-        }
-
-        // Select both slots before any probe can autoload application code.
-        return array_key_first($value) === 0 ? [$owner, $method] : [1 => $method, 0 => $owner];
-    }
-
-    private static function hasRelativeOwner(string $value): bool
-    {
-        $separator = strrpos($value, '::');
-        return $separator !== false && self::isRelativeOwner(substr($value, 0, $separator));
-    }
-
-    private static function isRelativeOwner(string $owner): bool
-    {
-        return in_array(strtolower(ltrim($owner, '\\')), ['self', 'parent', 'static'], true);
+        return capture_callable($value, $deferAbstractDispatch, $allowDeprecatedForms);
     }
 
     /** A captured magic route has no concrete callable declaration to inspect. */

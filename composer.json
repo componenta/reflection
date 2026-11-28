@@ -21,6 +21,7 @@
         "phpstan/phpstan": "^2.1"
     },
     "autoload": {
+        "files": ["src/Internal/NativeCallableInspection.php"],
         "psr-4": {
             "Componenta\\Reflection\\": "src/"
         }
