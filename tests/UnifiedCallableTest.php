@@ -378,3 +378,51 @@ test('string reflection preserves native validation and cache ownership', functi
         ->and(Reflection::tryCallable($route, cached: false)::class)->toBe(ReflectionMethod::class)
         ->and(Reflection::tryCallable($route, cached: false))->not->toBe($method);
 });
+
+
+test('long-running reflection metadata caches release short-lived closures and invokable objects', function (): void {
+    Reflection::clearReflectors();
+    $previousGc = gc_enabled();
+    gc_disable();
+
+    try {
+        for ($iteration = 0; $iteration < 256; ++$iteration) {
+            $subject = new Handler();
+            $closure = #[FreshMetadata] static fn () => $subject;
+            $closureRef = \WeakReference::create($closure);
+            $subjectRef = \WeakReference::create($subject);
+            $cached = Reflection::callable($closure);
+            $object = Reflection::object($subject);
+            $invokable = Reflection::callable($subject);
+            $fresh = Reflection::tryCallable($closure, cached: false);
+            $cachedRef = \WeakReference::create($cached);
+            $objectRef = \WeakReference::create($object);
+            $metadata = Reflection::getFirstMetadata($cached, FreshMetadata::class);
+
+            expect($metadata)->toBeInstanceOf(FreshMetadata::class)
+                ->and(Reflection::callable($closure))->toBe($cached)
+                ->and(Reflection::callable([$subject, '__invoke']))->toBe($invokable)
+                ->and(Reflection::object($subject))->toBe($object);
+
+            if ($iteration % 16 === 0) {
+                Reflection::clearReflectors();
+                expect(Reflection::hasMetadata($cached, FreshMetadata::class))->toBeTrue()
+                    ->and($fresh->getName())->toBe($cached->getName());
+            }
+
+            unset($metadata, $cached, $object, $fresh, $invokable, $closure, $subject);
+
+            // No cycle collector assistance: weak cache ownership itself must
+            // release the native reflector, its subject and its captured value.
+            expect($closureRef->get())->toBeNull()
+                ->and($subjectRef->get())->toBeNull()
+                ->and($cachedRef->get())->toBeNull()
+                ->and($objectRef->get())->toBeNull();
+        }
+    } finally {
+        if ($previousGc) {
+            gc_enable();
+        }
+        Reflection::clearReflectors();
+    }
+});
