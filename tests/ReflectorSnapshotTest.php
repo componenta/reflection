@@ -19,6 +19,8 @@ class Subject
     public string $value = 'original';
     public string $hook { get => 'hooked'; }
 
+    public function instance(int $number): int { return $number; }
+
     public static function run(int &$number, string $label = 'label'): string
     {
         return $label;
@@ -105,4 +107,32 @@ test('preserves closure parameter declarations and does not claim identity for c
         ->and(ReflectorSnapshot::sameDeclaration($method, new ReflectionMethod($second, '__invoke')))->toBeFalse()
         ->and($copy->getName())->toBe('number')
         ->and((string) $copy->getType())->toBe('int');
+});
+
+
+test('does not conflate captured method parameter declarations from distinct receivers or called scopes', function (): void {
+    $first = new Subject();
+    $second = new Child();
+
+    $left = new ReflectionFunction($first->instance(...))->getParameters()[0];
+    $right = new ReflectionFunction($second->instance(...))->getParameters()[0];
+    $copy = ReflectorSnapshot::parameterDeclaration($left);
+
+    $leftMethod = $left->getDeclaringFunction();
+    $rightMethod = $right->getDeclaringFunction();
+    expect($leftMethod)->toBeInstanceOf(ReflectionMethod::class)
+        ->and($leftMethod->isClosure())->toBeTrue()
+        ->and($copy->getDeclaringFunction()->getClosureThis())->toBe($first)
+        ->and(ReflectorSnapshot::methodDeclaration($leftMethod))->toBeNull()
+        ->and(ReflectorSnapshot::sameDeclaration($leftMethod, $rightMethod))->toBeFalse()
+        ->and(ReflectorSnapshot::sameDeclaration($left, $right))->toBeFalse()
+        ->and(ReflectorSnapshot::sameDeclaration(new ReflectionMethod(Subject::class, 'instance'), $leftMethod))->toBeFalse();
+
+    $base = new ReflectionFunction(Subject::run(...))->getParameters()[0];
+    $child = new ReflectionFunction(Child::run(...))->getParameters()[0];
+    $childCopy = ReflectorSnapshot::parameterDeclaration($child);
+
+    expect($childCopy->getDeclaringFunction()->getClosureCalledClass()?->getName())->toBe(Child::class)
+        ->and(ReflectorSnapshot::sameDeclaration($base, $child))->toBeFalse()
+        ->and(ReflectorSnapshot::methodDeclaration($child->getDeclaringFunction()))->toBeNull();
 });

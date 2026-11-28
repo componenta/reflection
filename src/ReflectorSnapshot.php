@@ -42,8 +42,9 @@ final class ReflectorSnapshot
 
     /**
      * Reconstruct a concrete method or property hook.
-     * An instance-specific Closure::__invoke cannot be reconstructed from its
-     * method reflector alone. Reflect the original Closure instead.
+     * Method reflectors carrying a captured closure, including Closure::__invoke,
+     * cannot be reconstructed with their bound scope and receiver intact.
+     * Reflect the original Closure instead.
      *
      * @param ReflectionClass<covariant object>|null $lookupClass
      */
@@ -52,7 +53,7 @@ final class ReflectorSnapshot
         ?ReflectionClass $lookupClass = null,
     ): ?ReflectionMethod {
         [$owner, $name] = self::member($source);
-        if ($owner->getName() === Closure::class && $name === '__invoke') {
+        if (self::isInstanceSpecificMethod($source, $owner, $name)) {
             return null;
         }
 
@@ -97,8 +98,8 @@ final class ReflectorSnapshot
 
     /**
      * Compare native declaration identity, not reflector identity or lookup scope.
-     * False also means identity cannot be established, as with Closure::__invoke
-     * methods whose originating closure is not exposed by PHP.
+     * False also means identity cannot be established, as with method reflectors
+     * carrying a captured closure whose originating Closure is not exposed.
      *
      * @param ReflectionClass<covariant object>|ReflectionMethod|ReflectionProperty|ReflectionParameter $first
      * @param ReflectionClass<covariant object>|ReflectionMethod|ReflectionProperty|ReflectionParameter $second
@@ -120,7 +121,8 @@ final class ReflectorSnapshot
         if ($first instanceof ReflectionMethod && $second instanceof ReflectionMethod) {
             [$left, $leftName] = self::member($first);
             [$right, $rightName] = self::member($second);
-            return !($left->getName() === Closure::class && $leftName === '__invoke')
+            return !self::isInstanceSpecificMethod($first, $left, $leftName)
+                && !self::isInstanceSpecificMethod($second, $right, $rightName)
                 && $leftName === $rightName && $left->getName() === $right->getName();
         }
 
@@ -133,6 +135,18 @@ final class ReflectorSnapshot
         }
 
         return false;
+    }
+
+    /** @param ReflectionClass<object> $owner */
+    private static function isInstanceSpecificMethod(ReflectionMethod $method, ReflectionClass $owner, string $name): bool
+    {
+        if ($owner->getName() === Closure::class && strcasecmp($name, '__invoke') === 0) {
+            return true;
+        }
+
+        return $method::class === ReflectionMethod::class
+            ? $method->isClosure()
+            : self::native($method, ReflectionMethod::class, 'isClosure') === true;
     }
 
     private static function sameFunction(ReflectionFunctionAbstract $first, ReflectionFunctionAbstract $second): bool

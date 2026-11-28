@@ -62,20 +62,16 @@ final class CallableInspector
             return null;
         }
 
-        /** @var (Closure(mixed): bool)|null $probe */
+        /** @var (Closure(mixed): (callable|null))|null $probe */
         static $probe = null;
         $probe ??= Closure::bind(
-            static fn (mixed $candidate): bool => is_callable($candidate),
+            static fn (mixed $candidate): mixed => is_callable($candidate) ? $candidate : null,
             null,
             null,
         );
 
         try {
-            if (!$probe($value)) {
-                return null;
-            }
-            /** @var callable $value Native probe validated the detached candidate. */
-            return $value;
+            return $probe($value);
         } catch (Error $error) {
             if (!$deferAbstractDispatch
                 || $error::class !== Error::class
