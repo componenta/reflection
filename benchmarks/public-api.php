@@ -52,6 +52,7 @@ $cases = [
     'callable.closure_warm' => static fn () => Reflection::callable($closure),
     'callable.invokable' => static fn () => Reflection::callable($subject),
     'callable.instance_pair' => static fn () => Reflection::callable([$subject, '__invoke']),
+    'reflect.invokable' => static fn () => Reflection::reflect($subject),
     'reflect.method_pair' => static fn () => Reflection::reflect($pair),
     'reflect.closure_warm' => static fn () => Reflection::reflect($closure),
     'object.warm' => static fn () => Reflection::object($subject),

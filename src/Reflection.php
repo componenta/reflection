@@ -121,8 +121,10 @@ final class Reflection
     /** @param callable $callable */
     public static function callable(callable|array $callable): ReflectionFunctionAbstract
     {
-        if ($callable instanceof Closure) {
-            return self::closure($callable, true);
+        if (is_object($callable)) {
+            return $callable instanceof Closure
+                ? self::closure($callable, true)
+                : self::invokable($callable, true);
         }
         if (is_array($callable)) {
             $callable = inspect_callable($callable, deferAbstractDispatch: false);
@@ -209,7 +211,7 @@ final class Reflection
             throw new \LogicException('Unsupported callable representation.');
         }
 
-        return self::method($callable::class, '__invoke', $cached);
+        return self::invokable($callable, $cached);
     }
 
     /**
@@ -588,35 +590,57 @@ final class Reflection
     }
 
     /**
-     * For a concrete callable, validate method visibility and dispatch.
-     * A null staticOwner is reserved for already validated invokable objects.
+     * The object is already known to be callable. PHP also permits direct
+     * invocation of __invoke declarations that are not public.
      */
-    private static function method(string $class, string $method, bool $cached, ?bool $staticOwner = null): ReflectionMethod
+    private static function invokable(object $object, bool $cached): ReflectionMethod
     {
-        $key = $cached ? self::classKey($class) . '::' . strtolower($method) : null;
-        $reflection = $key === null ? null : (self::$methods[$key] ?? null);
-        if ($reflection === null) {
-            // Loaded method declarations are immutable. Only a cache miss
-            // needs the native existence check.
-            if ($staticOwner !== null && !method_exists($class, $method)) {
-                throw new UnreflectableCallable(sprintf(
-                    'Callable %s::%s() is resolved through magic dispatch and has no concrete method to reflect.',
-                    $class,
-                    $method,
-                ));
-            }
-            $reflection = $cached ? new CachedMethodReflection($class, $method) : new ReflectionMethod($class, $method);
+        $class = $object::class;
+        if (!$cached) {
+            return new ReflectionMethod($class, '__invoke');
         }
 
-        if ($staticOwner !== null && (!$reflection->isPublic() || ($staticOwner && !$reflection->isStatic()))) {
+        // Share the same declaration cache with explicit method pairs.
+        return self::$methods[strtolower($class) . '::__invoke'] ??= new CachedMethodReflection($class, '__invoke');
+    }
+
+    /** Validate visibility and dispatch for an explicit method route. */
+    private static function method(string $class, string $method, bool $cached, bool $staticOwner): ReflectionMethod
+    {
+        if ($cached) {
+            $key = self::classKey($class) . '::' . strtolower($method);
+            if (isset(self::$methods[$key])) {
+                $reflection = self::$methods[$key];
+                if ($reflection->isPublic() && (!$staticOwner || $reflection->isStatic())) {
+                    return $reflection;
+                }
+                throw self::invalidMethodDispatch($class, $method);
+            }
+        }
+
+        if (!method_exists($class, $method)) {
             throw new UnreflectableCallable(sprintf(
-                'Callable %s::%s() is resolved through magic dispatch rather than the declared method.',
+                'Callable %s::%s() is resolved through magic dispatch and has no concrete method to reflect.',
                 $class,
                 $method,
             ));
         }
 
-        return $key === null ? $reflection : (self::$methods[$key] ??= $reflection);
+        $reflection = $cached ? new CachedMethodReflection($class, $method) : new ReflectionMethod($class, $method);
+        if (!$reflection->isPublic() || ($staticOwner && !$reflection->isStatic())) {
+            throw self::invalidMethodDispatch($class, $method);
+        }
+
+        return $cached ? (self::$methods[$key] ??= $reflection) : $reflection;
+    }
+
+    private static function invalidMethodDispatch(string $class, string $method): UnreflectableCallable
+    {
+        return new UnreflectableCallable(sprintf(
+            'Callable %s::%s() is resolved through magic dispatch rather than the declared method.',
+            $class,
+            $method,
+        ));
     }
 
     private static function classKey(string $class): string
