@@ -1,0 +1,47 @@
+<?php
+
+declare(strict_types=1);
+
+$base = $argv[1] ?? throw new InvalidArgumentException('Baseline checkout is required.');
+$head = $argv[2] ?? dirname(__DIR__);
+$rounds = (int) ($argv[3] ?? 5);
+$iterations = (int) ($argv[4] ?? 100000);
+if ($rounds < 3 || $rounds % 2 === 0 || $iterations < 1000) {
+    throw new InvalidArgumentException('Use an odd number of at least 3 rounds and at least 1000 iterations.');
+}
+
+function measure(string $root, int $iterations): array
+{
+    $command = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/public-api.php')
+        . ' ' . escapeshellarg($root) . ' ' . $iterations;
+    exec($command, $output, $status);
+    if ($status !== 0) {
+        throw new RuntimeException('Benchmark process failed: ' . $root);
+    }
+    return json_decode(implode("\n", $output), true, flags: JSON_THROW_ON_ERROR);
+}
+
+function median(array $samples): float
+{
+    sort($samples, SORT_NUMERIC);
+    return $samples[intdiv(count($samples), 2)];
+}
+
+$results = ['base' => [], 'head' => []];
+for ($round = 0; $round < $rounds; ++$round) {
+    // Alternate the process order to reduce warm-up and scheduling bias.
+    $order = $round % 2 === 0 ? ['base' => $base, 'head' => $head] : ['head' => $head, 'base' => $base];
+    foreach ($order as $name => $root) {
+        foreach (measure($root, $iterations) as $case => $value) {
+            $results[$name][$case][] = $value;
+        }
+    }
+}
+
+printf("PHP %s; %d rounds; %d iterations per case; median ns/op\n", PHP_VERSION, $rounds, $iterations);
+printf("%-36s %12s %12s %12s\n", 'Case', 'Baseline', 'Current', 'Change');
+foreach ($results['base'] as $case => $samples) {
+    $old = median($samples);
+    $new = median($results['head'][$case]);
+    printf("%-36s %12.1f %12.1f %+11.1f%%\n", $case, $old, $new, ($new / $old - 1) * 100);
+}
