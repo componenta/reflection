@@ -105,3 +105,30 @@ test('captures a stable native pair without normalizing array order', function (
     $method = 'missing';
     expect($copy)->toBe([1 => 'run', 0 => Handler::class]);
 });
+
+test('only defers native abstract dispatch errors and retains strict mode', function (): void {
+    $route = [AbstractDispatch::class, 'missing'];
+    expect(fn () => CallableInspector::tryInspect($route, deferAbstractDispatch: false))->toThrow(Error::class, 'Cannot call abstract method')
+        ->and(fn () => CallableInspector::tryCapture($route, deferAbstractDispatch: false))->toThrow(Error::class, 'Cannot call abstract method');
+
+    $name = __NAMESPACE__ . '\\AbstractErrorLoader';
+    $failure = new Error('Cannot call abstract method ' . AbstractDispatch::class . '::missing()');
+    $loader = static function (string $class) use ($name, $failure): void {
+        if ($class === $name) {
+            throw $failure;
+        }
+    };
+    spl_autoload_register($loader);
+    try {
+        foreach (['tryInspect', 'tryCapture'] as $method) {
+            try {
+                CallableInspector::$method([$name, 'missing']);
+                throw new \LogicException('Expected original application error.');
+            } catch (Error $error) {
+                expect($error)->toBe($failure);
+            }
+        }
+    } finally {
+        spl_autoload_unregister($loader);
+    }
+});

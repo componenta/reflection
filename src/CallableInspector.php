@@ -48,6 +48,9 @@ final class CallableInspector
             return $value;
         }
         if (is_array($value)) {
+            if (count($value) !== 2 || !isset($value[0], $value[1])) {
+                return null;
+            }
             $value = self::snapshot($value);
         }
 
@@ -60,7 +63,11 @@ final class CallableInspector
         ) ?? throw new LogicException('Unable to initialize native callable inspection.');
 
         try {
-            return $probe($value) ? $value : null;
+            if (!$probe($value)) {
+                return null;
+            }
+            /** @var callable $value Native probe validated the detached candidate. */
+            return $value;
         } catch (Error $error) {
             if (!$deferAbstractDispatch
                 || $error::class !== Error::class
@@ -90,6 +97,9 @@ final class CallableInspector
             return $value;
         }
         if (is_array($value)) {
+            if (count($value) !== 2 || !isset($value[0], $value[1])) {
+                return null;
+            }
             $value = self::snapshot($value);
         }
 
@@ -98,7 +108,9 @@ final class CallableInspector
         $capture ??= Closure::bind(
             static function (mixed $candidate, bool $defer): ?Closure {
                 try {
-                    $line = __LINE__ + 1;
+                    // The native operation itself validates mixed input; do not probe twice.
+                    $line = __LINE__ + 2;
+                    // @phpstan-ignore argument.type (Invalid native routes are handled below.)
                     return Closure::fromCallable($candidate);
                 } catch (Error $error) {
                     $origin = $error->getTrace()[0] ?? [];
@@ -111,12 +123,18 @@ final class CallableInspector
                         throw $error;
                     }
                     if ($error instanceof TypeError) {
-                        if ($error->getPrevious() !== null) {
-                            throw $error->getPrevious();
+                        $previous = $error->getPrevious();
+                        if ($previous === null) {
+                            return null;
                         }
-                        return null;
+                        $error = $previous;
                     }
+                    $origin = $error->getTrace()[0] ?? [];
                     if ($defer && $error::class === Error::class
+                        && $error->getFile() === __FILE__ && $error->getLine() === $line
+                        && ($origin['class'] ?? null) === Closure::class
+                        && ($origin['function'] ?? null) === 'fromCallable'
+                        && ($origin['file'] ?? null) === __FILE__ && ($origin['line'] ?? null) === $line
                         && str_starts_with($error->getMessage(), 'Cannot call abstract method ')
                     ) {
                         return null;
