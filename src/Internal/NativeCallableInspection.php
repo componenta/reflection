@@ -15,7 +15,7 @@ use TypeError;
  *
  * @internal
  * @param array<array-key, mixed> $value
- * @return array{0: object|string, 1: string}|null
+ * @return array{0: mixed, 1: mixed}|null
  */
 function callable_method_pair(array $value, bool $allowDeprecatedForms): ?array
 {
@@ -23,18 +23,19 @@ function callable_method_pair(array $value, bool $allowDeprecatedForms): ?array
         return null;
     }
 
-    $owner = $value[0];
-    $method = $value[1];
-    if ((!is_string($owner) && !is_object($owner)) || !is_string($method)) {
-        return null;
-    }
-    if (!$allowDeprecatedForms && (str_contains($method, '::')
-        || (is_string($owner) && is_relative_callable_owner($owner)))
-    ) {
-        return null;
+    if (!$allowDeprecatedForms) {
+        $owner = $value[0];
+        $method = $value[1];
+        if (!is_string($method) || str_contains($method, '::')
+            || (is_string($owner) && is_relative_callable_owner($owner))
+        ) {
+            return null;
+        }
     }
 
-    return array_key_first($value) === 0 ? [$owner, $method] : [1 => $method, 0 => $owner];
+    // Native inspection/capture validates the slot types. Do not repeat
+    // those checks on the normal path.
+    return array_key_first($value) === 0 ? [$value[0], $value[1]] : [1 => $value[1], 0 => $value[0]];
 }
 
 /** @internal */

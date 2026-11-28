@@ -27,7 +27,7 @@ use WeakMap;
 use WeakReference;
 
 use function Componenta\Reflection\Internal\capture_callable;
-use function Componenta\Reflection\Internal\has_relative_callable_owner;
+use function Componenta\Reflection\Internal\is_relative_callable_owner;
 use function Componenta\Reflection\Internal\inspect_callable;
 
 final class Reflection
@@ -121,6 +121,9 @@ final class Reflection
     /** @param callable $callable */
     public static function callable(callable|array $callable): ReflectionFunctionAbstract
     {
+        if ($callable instanceof Closure) {
+            return self::closure($callable, true);
+        }
         if (is_array($callable)) {
             $callable = inspect_callable($callable, deferAbstractDispatch: false);
             if ($callable === null) {
@@ -129,10 +132,6 @@ final class Reflection
                     __METHOD__,
                 ));
             }
-        } elseif (is_string($callable) && has_relative_callable_owner($callable)) {
-            // PHP validates the native callable parameter in this class's scope.
-            // Do not interpret relative names against the library or autoload them.
-            throw new TypeError('Relative callable owners require an explicitly captured Closure.');
         }
 
         return self::reflectCallable($callable);
@@ -170,7 +169,13 @@ final class Reflection
                 $class = substr($callable, 0, $separator);
                 $method = substr($callable, $separator + 2);
 
-                return self::concreteMethod($class, $method, true, $cached);
+                // Native callable parameter validation can admit relative names in
+                // this class's scope. Reject them before autoloading a pseudo-owner.
+                if (($separator <= 6 || $class[0] === '\\') && is_relative_callable_owner($class)) {
+                    throw new TypeError('Relative callable owners require an explicitly captured Closure.');
+                }
+
+                return self::method($class, $method, $cached, staticOwner: true);
             }
 
             if (!$cached) {
@@ -197,14 +202,14 @@ final class Reflection
                 throw new \LogicException('Callable method owner must be an object or class name.');
             }
 
-            return self::concreteMethod($class, (string) $method, is_string($owner), $cached);
+            return self::method($class, (string) $method, $cached, staticOwner: is_string($owner));
         }
 
         if (!is_object($callable)) {
             throw new \LogicException('Unsupported callable representation.');
         }
 
-        return $cached ? self::method($callable::class, '__invoke') : new ReflectionMethod($callable::class, '__invoke');
+        return self::method($callable::class, '__invoke', $cached);
     }
 
     /**
@@ -537,28 +542,6 @@ final class Reflection
         return 'getAttributes';
     }
 
-    private static function concreteMethod(string $class, string $method, bool $staticOwner, bool $cached): ReflectionMethod
-    {
-        if (!method_exists($class, $method)) {
-            throw new UnreflectableCallable(sprintf(
-                'Callable %s::%s() is resolved through magic dispatch and has no concrete method to reflect.',
-                $class,
-                $method,
-            ));
-        }
-
-        $reflection = $cached ? self::method($class, $method) : new ReflectionMethod($class, $method);
-        if (!$reflection->isPublic() || ($staticOwner && !$reflection->isStatic())) {
-            throw new UnreflectableCallable(sprintf(
-                'Callable %s::%s() is resolved through magic dispatch rather than the declared method.',
-                $class,
-                $method,
-            ));
-        }
-
-        return $reflection;
-    }
-
     private static function qualifiedMethod(callable $callable, bool $staticOwner, bool $cached): ReflectionFunction
     {
         // Native capture preserves which ancestor and called scope PHP selected.
@@ -576,7 +559,7 @@ final class Reflection
         if ($scope === null) {
             throw new UnreflectableCallable('Qualified callable has no concrete method to reflect.');
         }
-        self::concreteMethod($scope->getName(), $reflection->getName(), $staticOwner, $cached);
+        self::method($scope->getName(), $reflection->getName(), $cached, staticOwner: $staticOwner);
         return $reflection;
     }
 
@@ -604,11 +587,36 @@ final class Reflection
         return $reflection;
     }
 
-    private static function method(string $class, string $method): ReflectionMethod
+    /**
+     * For a concrete callable, validate method visibility and dispatch.
+     * A null staticOwner is reserved for already validated invokable objects.
+     */
+    private static function method(string $class, string $method, bool $cached, ?bool $staticOwner = null): ReflectionMethod
     {
-        $key = self::classKey($class) . '::' . strtolower($method);
+        $key = $cached ? self::classKey($class) . '::' . strtolower($method) : null;
+        $reflection = $key === null ? null : (self::$methods[$key] ?? null);
+        if ($reflection === null) {
+            // Loaded method declarations are immutable. Only a cache miss
+            // needs the native existence check.
+            if ($staticOwner !== null && !method_exists($class, $method)) {
+                throw new UnreflectableCallable(sprintf(
+                    'Callable %s::%s() is resolved through magic dispatch and has no concrete method to reflect.',
+                    $class,
+                    $method,
+                ));
+            }
+            $reflection = $cached ? new CachedMethodReflection($class, $method) : new ReflectionMethod($class, $method);
+        }
 
-        return self::$methods[$key] ??= new CachedMethodReflection($class, $method);
+        if ($staticOwner !== null && (!$reflection->isPublic() || ($staticOwner && !$reflection->isStatic()))) {
+            throw new UnreflectableCallable(sprintf(
+                'Callable %s::%s() is resolved through magic dispatch rather than the declared method.',
+                $class,
+                $method,
+            ));
+        }
+
+        return $key === null ? $reflection : (self::$methods[$key] ??= $reflection);
     }
 
     private static function classKey(string $class): string
