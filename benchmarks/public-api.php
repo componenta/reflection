@@ -49,6 +49,7 @@ $cases = [
     'callable.function' => static fn () => Reflection::callable($function),
     'reflect.function' => static fn () => Reflection::reflect($function),
     'callable.static_string' => static fn () => Reflection::callable($static),
+    'reflect.static_string' => static fn () => Reflection::reflect($static),
     'callable.method_pair' => static fn () => Reflection::callable($pair),
     'callable.closure_warm' => static fn () => Reflection::callable($closure),
     'callable.invokable' => static fn () => Reflection::callable($subject),

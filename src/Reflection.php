@@ -105,7 +105,9 @@ final class Reflection
         $callable = inspect_callable($value);
         if ($callable !== null) {
             try {
-                return self::reflectCallable($callable);
+                return is_string($callable)
+                    ? self::reflectString($callable, true)
+                    : self::reflectNonStringCallable($callable);
             } catch (UnreflectableCallable) {
                 return null;
             }
@@ -139,7 +141,7 @@ final class Reflection
             }
         }
 
-        return self::reflectCallable($callable);
+        return self::reflectNonStringCallable($callable);
     }
 
     /**
@@ -155,21 +157,19 @@ final class Reflection
         }
 
         try {
-            return self::reflectCallable($callable, $cached);
+            return is_string($callable)
+                ? self::reflectString($callable, $cached)
+                : self::reflectNonStringCallable($callable, $cached);
         } catch (UnreflectableCallable) {
             return null;
         }
     }
 
     /** @param callable $callable */
-    private static function reflectCallable(mixed $callable, bool $cached = true): ReflectionFunctionAbstract
+    private static function reflectNonStringCallable(mixed $callable, bool $cached = true): ReflectionFunctionAbstract
     {
         if ($callable instanceof Closure) {
             return self::closure($callable, $cached);
-        }
-
-        if (is_string($callable)) {
-            return self::reflectString($callable, $cached);
         }
 
         if (is_array($callable)) {
@@ -553,12 +553,15 @@ final class Reflection
         return 'getAttributes';
     }
 
-    private static function qualifiedMethod(callable $callable, bool $staticOwner, bool $cached): ReflectionFunction
+    /** @param array<array-key, mixed> $callable */
+    private static function qualifiedMethod(array $callable, bool $staticOwner, bool $cached): ReflectionFunction
     {
+        // The detached pair has already passed the native probe. A second
+        // callable parameter check would emit duplicate deprecation diagnostics.
         // Native capture preserves which ancestor and called scope PHP selected.
         $closure = capture_callable($callable, deferAbstractDispatch: false)
             ?? throw new UnreflectableCallable('Qualified callable has no concrete method to reflect.');
-        if (is_array($callable) && $closure === $callable[0]) {
+        if ($closure === $callable[0]) {
             return self::closure($closure, $cached);
         }
 

@@ -322,3 +322,58 @@ test('uncached callable reflection cannot mutate the cached native declaration',
         ->and(Reflection::callable($route))->toBe($cached)
         ->and(Reflection::tryCallable($route, cached: false)->getName())->toBe('run');
 });
+
+
+test('qualified method reflection does not repeat native callable diagnostics unnecessarily', function (): void {
+    $route = [QualifiedChild::class, QualifiedParent::class . '::target'];
+    $diagnostics = [];
+    set_error_handler(static function (int $level, string $message) use (&$diagnostics): bool {
+        if ($level === E_DEPRECATED && str_starts_with($message, 'Callables of the form ')) {
+            $diagnostics[] = $message;
+            return true;
+        }
+        return false;
+    });
+    try {
+        // Compute the native baseline instead of hard-coding a count tied to
+        // a particular PHP version: one validation and one capture.
+        expect(is_callable($route))->toBeTrue();
+        $native = Closure::fromCallable($route);
+        expect($native())->toBe('parent');
+        $expected = $diagnostics;
+
+        foreach ([
+            static fn () => Reflection::callable($route),
+            static fn () => Reflection::reflect($route),
+            static fn () => Reflection::tryCallable($route),
+            static fn () => Reflection::tryCallable($route, cached: false),
+        ] as $reflect) {
+            $diagnostics = [];
+            $result = $reflect();
+            expect($result)->toBeInstanceOf(ReflectionFunction::class)
+                ->and($result->invoke())->toBe('parent')
+                ->and($result->getClosureCalledClass()->getName())->toBe(QualifiedChild::class)
+                ->and($diagnostics)->toBe($expected);
+        }
+    } finally {
+        restore_error_handler();
+    }
+});
+
+test('string reflection preserves native validation and cache ownership', function (): void {
+    Reflection::clearReflectors();
+    $function = Reflection::callable('strlen');
+    expect(Reflection::reflect('\\strlen'))->toBe($function)
+        ->and(Reflection::tryCallable('STRLEN'))->toBe($function)
+        ->and(Reflection::reflect('\\\\strlen'))->toBeNull()
+        ->and(Reflection::tryCallable('\\\\strlen'))->toBeNull()
+        ->and(Reflection::tryCallable('strlen', cached: false)::class)->toBe(ReflectionFunction::class)
+        ->and(Reflection::tryCallable('strlen', cached: false))->not->toBe($function);
+
+    $route = QualifiedChild::class . '::target';
+    $method = Reflection::callable($route);
+    expect(Reflection::reflect($route))->toBe($method)
+        ->and(Reflection::tryCallable($route))->toBe($method)
+        ->and(Reflection::tryCallable($route, cached: false)::class)->toBe(ReflectionMethod::class)
+        ->and(Reflection::tryCallable($route, cached: false))->not->toBe($method);
+});
