@@ -123,3 +123,11 @@ composer check
 ```
 
 Tests use Pest 4. Static analysis runs with PHPStan at maximum level. CI covers PHP 8.4 and PHP 8.5.
+
+## Native callable inspection
+
+`CallableInspector::tryInspect(mixed $value, bool $deferAbstractDispatch = true): callable|null` returns the selected callable or `null`. It detaches top-level reference slots before autoload, preserves array order and checks outside library class scope. `isCallable(mixed $value): bool` is the boolean form. `snapshot(array $value): array` detaches top-level slots without probing or autoloading. `tryCapture(mixed $value, bool $deferAbstractDispatch = true): ?Closure` captures without executing the callable; native qualified forms retain PHP diagnostics. Set `deferAbstractDispatch` to `false` to propagate native abstract-dispatch errors. Autoloader failures propagate.
+
+`isMagicClosure(ReflectionFunctionAbstract $reflection): bool` detects captured magic dispatch. `isClosureDeclaration(ReflectionFunctionAbstract $reflection): bool` includes instance-specific `Closure::__invoke` metadata.
+
+`Reflection::tryCallable(mixed $value, bool $cached = true): ?ReflectionFunctionAbstract` returns `null` for invalid routes and routes with no concrete signature. Pass `cached: false` for a fresh native reflector; this does not populate the callable caches. No API resolves service identifiers or invokes application callables.

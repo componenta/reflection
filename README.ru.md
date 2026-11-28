@@ -123,3 +123,11 @@ composer check
 ```
 
 Тесты используют Pest 4. Статический анализ выполняется PHPStan на максимальном уровне. CI проверяет PHP 8.4 и PHP 8.5.
+
+## Проверка вызываемых значений
+
+`CallableInspector::tryInspect(mixed $value, bool $deferAbstractDispatch = true): callable|null` возвращает проверенное вызываемое значение либо `null`. Ссылочные элементы массива отделяются до автозагрузки, сохраняется порядок ключей; проверка выполняется вне области видимости классов библиотеки. `isCallable(mixed $value): bool` возвращает только результат проверки. `snapshot(array $value): array` отделяет верхнеуровневые ссылки без проверки вызываемости и автозагрузки. `tryCapture(mixed $value, bool $deferAbstractDispatch = true): ?Closure` создаёт замыкание без вызова; квалифицированные формы сохраняют диагностические сообщения PHP. При `deferAbstractDispatch: false` ошибки абстрактного статического вызова передаются вызывающему коду. Исключения автозагрузчиков не подавляются.
+
+`isMagicClosure(ReflectionFunctionAbstract $reflection): bool` распознаёт захваченный магический вызов. `isClosureDeclaration(ReflectionFunctionAbstract $reflection): bool` учитывает метаданные конкретного экземпляра `Closure::__invoke`.
+
+`Reflection::tryCallable(mixed $value, bool $cached = true): ?ReflectionFunctionAbstract` возвращает `null`, если значение недопустимо или не имеет конкретной сигнатуры. При `cached: false` создаётся независимый нативный рефлектор без заполнения кешей вызываемых значений. Библиотека не разрешает идентификаторы сервисов и не исполняет вызываемые значения.
