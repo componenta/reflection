@@ -1,0 +1,108 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Componenta\Reflection\Tests\Snapshot;
+
+use Closure;
+use Componenta\Reflection\ReflectorSnapshot;
+use PropertyHookType;
+use ReflectionClass;
+use ReflectionFunction;
+use ReflectionMethod;
+use ReflectionObject;
+use ReflectionParameter;
+use ReflectionProperty;
+
+class Subject
+{
+    public string $value = 'original';
+    public string $hook { get => 'hooked'; }
+
+    public static function run(int &$number, string $label = 'label'): string
+    {
+        return $label;
+    }
+}
+
+final class Child extends Subject {}
+
+final class DerivedMethod extends ReflectionMethod
+{
+    public function getName(): string { return 'unrelated'; }
+}
+
+final class DerivedParameter extends ReflectionParameter
+{
+    public function getPosition(): int { return 1; }
+}
+
+final class DerivedClass extends ReflectionClass
+{
+    public function getName(): string { return \stdClass::class; }
+}
+
+test('reconstructs independent native class, method, property and parameter declarations', function (): void {
+    $class = new ReflectionClass(Subject::class);
+    $method = new ReflectionMethod(Child::class, 'run');
+    $property = new ReflectionProperty(Subject::class, 'value');
+    $parameter = $method->getParameters()[0];
+
+    $copies = [
+        [$class, ReflectorSnapshot::classDeclaration($class)],
+        [$method, ReflectorSnapshot::methodDeclaration($method, new ReflectionClass(Child::class))],
+        [$property, ReflectorSnapshot::propertyDeclaration($property)],
+        [$parameter, ReflectorSnapshot::parameterDeclaration($parameter)],
+    ];
+    foreach ($copies as [$source, $copy]) {
+        expect($copy)->not->toBe($source)
+            ->and(ReflectorSnapshot::sameDeclaration($source, $copy))->toBeTrue();
+    }
+    expect($copies[3][1]->isPassedByReference())->toBeTrue();
+    $class->__construct(Child::class);
+    expect($copies[0][1]->getName())->toBe(Subject::class)
+        ->and(ReflectorSnapshot::sameDeclaration($class, $copies[0][1]))->toBeFalse();
+});
+
+test('uses native declaration identity rather than overridden reflector methods', function (): void {
+    $method = new DerivedMethod(Subject::class, 'run');
+    $parameter = new DerivedParameter([Subject::class, 'run'], 0);
+    $class = new DerivedClass(Subject::class);
+
+    expect(ReflectorSnapshot::methodDeclaration($method)->getName())->toBe('run')
+        ->and(ReflectorSnapshot::parameterDeclaration($parameter)->getPosition())->toBe(0)
+        ->and(ReflectorSnapshot::classDeclaration($class)->getName())->toBe(Subject::class)
+        ->and(ReflectorSnapshot::sameDeclaration($method, new ReflectionMethod(Subject::class, 'run')))->toBeTrue();
+});
+
+test('copies hook declarations but does not invent dynamic property declarations', function (): void {
+    $hook = new ReflectionProperty(Subject::class, 'hook')->getHook(PropertyHookType::Get);
+    $copy = ReflectorSnapshot::methodDeclaration($hook);
+    $object = new \stdClass();
+    $object->dynamic = 1;
+    $dynamic = new ReflectionProperty($object, 'dynamic');
+
+    expect($copy)->not->toBe($hook)
+        ->and($copy->getName())->toBe($hook->getName())
+        ->and(ReflectorSnapshot::sameDeclaration($hook, $copy))->toBeTrue()
+        ->and(ReflectorSnapshot::propertyDeclaration($dynamic))->toBeNull()
+        ->and(ReflectorSnapshot::sameDeclaration($dynamic, $dynamic))->toBeFalse()
+        ->and(ReflectorSnapshot::classDeclaration(new ReflectionObject($object))::class)->toBe(ReflectionClass::class);
+});
+
+test('preserves closure parameter declarations and does not claim identity for closure invocation methods', function (): void {
+    $first = static fn (int $number): int => $number;
+    $second = static fn (int $number): int => $number;
+    $parameter = new ReflectionFunction($first)->getParameters()[0];
+    $other = new ReflectionFunction($second)->getParameters()[0];
+    $method = new ReflectionMethod($first, '__invoke');
+    $invocationParameter = $method->getParameters()[0];
+    $copy = ReflectorSnapshot::parameterDeclaration($invocationParameter);
+
+    expect(ReflectorSnapshot::sameDeclaration($parameter, ReflectorSnapshot::parameterDeclaration($parameter)))->toBeTrue()
+        ->and(ReflectorSnapshot::sameDeclaration($parameter, $other))->toBeFalse()
+        ->and(ReflectorSnapshot::methodDeclaration($method))->toBeNull()
+        ->and(ReflectorSnapshot::sameDeclaration($method, new ReflectionMethod($second, '__invoke')))->toBeFalse()
+        ->and($copy->getName())->toBe('number')
+        ->and((string) $copy->getType())->toBe('int');
+});
