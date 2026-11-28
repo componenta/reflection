@@ -21,6 +21,11 @@ class Subject
 
     public function instance(int $number): int { return $number; }
 
+    public function scopedClosure(): Closure
+    {
+        return fn (int $number): int => $number;
+    }
+
     public static function run(int &$number, string $label = 'label'): string
     {
         return $label;
@@ -93,8 +98,10 @@ test('copies hook declarations but does not invent dynamic property declarations
 });
 
 test('preserves closure parameter declarations and does not claim identity for closure invocation methods', function (): void {
-    $first = static fn (int $number): int => $number;
-    $second = static fn (int $number): int => $number;
+    // Pest binds test closures to a class. Use explicitly unscoped closures
+    // here: PHP can expose scoped closure parameters through ReflectionMethod.
+    $first = Closure::bind(static fn (int $number): int => $number, null, null);
+    $second = Closure::bind(static fn (int $number): int => $number, null, null);
     $parameter = new ReflectionFunction($first)->getParameters()[0];
     $other = new ReflectionFunction($second)->getParameters()[0];
     $method = new ReflectionMethod($first, '__invoke');
@@ -135,4 +142,21 @@ test('does not conflate captured method parameter declarations from distinct rec
     expect($childCopy->getDeclaringFunction()->getClosureCalledClass()?->getName())->toBe(Child::class)
         ->and(ReflectorSnapshot::sameDeclaration($base, $child))->toBeFalse()
         ->and(ReflectorSnapshot::methodDeclaration($child->getDeclaringFunction()))->toBeNull();
+});
+
+
+test('preserves scoped anonymous closure metadata without claiming recoverable closure identity', function (): void {
+    $subject = new Subject();
+    $closure = $subject->scopedClosure();
+    $parameter = new ReflectionFunction($closure)->getParameters()[0];
+    $declaration = $parameter->getDeclaringFunction();
+    $copy = ReflectorSnapshot::parameterDeclaration($parameter);
+
+    expect($declaration)->toBeInstanceOf(ReflectionMethod::class)
+        ->and($declaration->isClosure())->toBeTrue()
+        ->and($copy->getName())->toBe('number')
+        ->and((string) $copy->getType())->toBe('int')
+        ->and($copy->getDeclaringFunction()->getClosureThis())->toBe($subject)
+        ->and(ReflectorSnapshot::methodDeclaration($declaration))->toBeNull()
+        ->and(ReflectorSnapshot::sameDeclaration($parameter, $copy))->toBeFalse();
 });
