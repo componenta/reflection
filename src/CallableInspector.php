@@ -6,7 +6,6 @@ namespace Componenta\Reflection;
 
 use Closure;
 use Error;
-use LogicException;
 use ReflectionFunction;
 use ReflectionFunctionAbstract;
 use ReflectionMethod;
@@ -60,7 +59,7 @@ final class CallableInspector
             static fn (mixed $candidate): bool => is_callable($candidate),
             null,
             null,
-        ) ?? throw new LogicException('Unable to initialize native callable inspection.');
+        );
 
         try {
             if (!$probe($value)) {
@@ -116,7 +115,7 @@ final class CallableInspector
                     $origin = $error->getTrace()[0] ?? [];
                     if ($error->getFile() !== __FILE__ || $error->getLine() !== $line
                         || ($origin['class'] ?? null) !== Closure::class
-                        || ($origin['function'] ?? null) !== 'fromCallable'
+                        || $origin['function'] !== 'fromCallable'
                         || ($origin['file'] ?? null) !== __FILE__
                         || ($origin['line'] ?? null) !== $line
                     ) {
@@ -133,7 +132,7 @@ final class CallableInspector
                     if ($defer && $error::class === Error::class
                         && $error->getFile() === __FILE__ && $error->getLine() === $line
                         && ($origin['class'] ?? null) === Closure::class
-                        && ($origin['function'] ?? null) === 'fromCallable'
+                        && $origin['function'] === 'fromCallable'
                         && ($origin['file'] ?? null) === __FILE__ && ($origin['line'] ?? null) === $line
                         && str_starts_with($error->getMessage(), 'Cannot call abstract method ')
                     ) {
@@ -144,7 +143,7 @@ final class CallableInspector
             },
             null,
             null,
-        ) ?? throw new LogicException('Unable to initialize native callable capture.');
+        );
 
         return $capture($value, $deferAbstractDispatch);
     }
