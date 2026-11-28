@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Componenta\Reflection;
 
 use Closure;
+use Componenta\Reflection\Internal\NativeReflector;
+use ReflectionClass;
 use ReflectionFunction;
 use ReflectionFunctionAbstract;
 use ReflectionMethod;
@@ -73,13 +75,27 @@ final class CallableInspector
     /** A captured magic route has no concrete callable declaration to inspect. */
     public static function isMagicClosure(ReflectionFunctionAbstract $reflection): bool
     {
-        if (!$reflection instanceof ReflectionFunction || !$reflection->isInternal()
-            || ($scope = $reflection->getClosureScopeClass()) === null
-        ) {
+        if (!$reflection instanceof ReflectionFunction) {
             return false;
         }
 
-        $name = $reflection->getName();
+        if (NativeReflector::hasNativeFunctionReaders($reflection)) {
+            if (!$reflection->isInternal() || ($scope = $reflection->getClosureScopeClass()) === null) {
+                return false;
+            }
+            $name = $reflection->getName();
+        } else {
+            if (NativeReflector::read($reflection, ReflectionFunctionAbstract::class, 'isInternal') !== true) {
+                return false;
+            }
+            /** @var ReflectionClass<object>|null $scope */
+            $scope = NativeReflector::read($reflection, ReflectionFunctionAbstract::class, 'getClosureScopeClass');
+            if ($scope === null) {
+                return false;
+            }
+            /** @var string $name */
+            $name = NativeReflector::read($reflection, ReflectionFunctionAbstract::class, 'getName');
+        }
         if (!$scope->hasMethod($name)) {
             return true;
         }
@@ -91,9 +107,23 @@ final class CallableInspector
     /** Includes the instance-specific native Closure::__invoke reflector. */
     public static function isClosureDeclaration(ReflectionFunctionAbstract $reflection): bool
     {
-        return $reflection->isClosure()
-            || ($reflection instanceof ReflectionMethod
-                && $reflection->getDeclaringClass()->getName() === Closure::class
-                && strcasecmp($reflection->getName(), '__invoke') === 0);
+        if (NativeReflector::isClosure($reflection)) {
+            return true;
+        }
+        if (!$reflection instanceof ReflectionMethod) {
+            return false;
+        }
+
+        if (NativeReflector::hasNativeFunctionReaders($reflection)) {
+            return $reflection->getDeclaringClass()->getName() === Closure::class
+                && strcasecmp($reflection->getName(), '__invoke') === 0;
+        }
+
+        /** @var ReflectionClass<object> $owner */
+        $owner = NativeReflector::read($reflection, ReflectionMethod::class, 'getDeclaringClass');
+        /** @var string $name */
+        $name = NativeReflector::read($reflection, ReflectionFunctionAbstract::class, 'getName');
+
+        return $owner->getName() === Closure::class && strcasecmp($name, '__invoke') === 0;
     }
 }

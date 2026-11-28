@@ -199,3 +199,53 @@ test('rejects non-callable native shapes without autoloading arbitrary owners', 
         spl_autoload_unregister($loader);
     }
 });
+
+
+final class SpoofedFunctionReflection extends ReflectionFunction
+{
+    public function isInternal(): bool { return false; }
+    public function isClosure(): bool { return false; }
+    public function getName(): string { return 'run'; }
+    public function getClosureScopeClass(): ?\ReflectionClass { return null; }
+}
+
+final class SpoofedMethodReflection extends ReflectionMethod
+{
+    public function isClosure(): bool { return false; }
+    public function getName(): string { return 'run'; }
+    public function getDeclaringClass(): \ReflectionClass { return new \ReflectionClass(Handler::class); }
+}
+
+test('classifies native callable declarations instead of subclass metadata overrides', function (): void {
+    $magic = CallableInspector::tryCapture([Handler::class, 'missing']);
+    $ordinary = Handler::run(...);
+    $closure = static fn (int $n): int => $n;
+    $magicReflector = new SpoofedFunctionReflection($magic);
+    $ordinaryReflector = new SpoofedFunctionReflection($ordinary);
+    $closureReflector = new SpoofedMethodReflection($closure, '__invoke');
+    $ordinaryMethod = new SpoofedMethodReflection(Handler::class, 'run');
+
+    expect($magicReflector->isInternal())->toBeFalse()
+        ->and(CallableInspector::isMagicClosure($magicReflector))->toBeTrue()
+        ->and(CallableInspector::isMagicClosure($ordinaryReflector))->toBeFalse()
+        ->and(CallableInspector::isClosureDeclaration($magicReflector))->toBeTrue()
+        ->and(CallableInspector::isClosureDeclaration($closureReflector))->toBeTrue()
+        ->and(CallableInspector::isClosureDeclaration($ordinaryMethod))->toBeFalse();
+});
+
+test('uncached callable reflectors and snapshots release captured objects after their last owner disappears', function (): void {
+    $subject = new Handler();
+    $closure = $subject(...);
+    $weakSubject = \WeakReference::create($subject);
+    $weakClosure = \WeakReference::create($closure);
+    $reflector = Reflection::tryCallable($closure, cached: false);
+    $parameter = $reflector->getParameters()[0];
+    $snapshot = \Componenta\Reflection\ReflectorSnapshot::parameterDeclaration($parameter);
+    expect($snapshot->getName())->toBe('value');
+
+    unset($snapshot, $parameter, $reflector, $closure, $subject);
+    gc_collect_cycles();
+
+    expect($weakSubject->get())->toBeNull()
+        ->and($weakClosure->get())->toBeNull();
+});

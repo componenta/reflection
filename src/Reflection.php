@@ -9,6 +9,7 @@ use Componenta\Reflection\Internal\CachedClassReflection;
 use Componenta\Reflection\Internal\CachedFunctionReflection;
 use Componenta\Reflection\Internal\CachedMethodReflection;
 use Componenta\Reflection\Internal\CachedObjectReflection;
+use Componenta\Reflection\Internal\NativeReflector;
 use Componenta\Reflection\Internal\UnreflectableCallable;
 use ReflectionAttribute;
 use ReflectionClass;
@@ -49,8 +50,6 @@ final class Reflection
 
     /** @var WeakMap<Reflector, array<string, list<ReflectionAttribute<object>>|null>>|null */
     private static ?WeakMap $metadata = null;
-
-    private static ?ReflectionMethod $classNameReader = null;
 
     /**
      * @template T of object
@@ -377,7 +376,7 @@ final class Reflection
         self::$closures = null;
         self::$objects = null;
         self::$metadata = null;
-        self::$classNameReader = null;
+        NativeReflector::clear();
     }
 
     /**
@@ -390,18 +389,18 @@ final class Reflection
     {
         $ownerName = match ($reflector::class) {
             ReflectionClass::class, ReflectionObject::class, CachedClassReflection::class, CachedObjectReflection::class => null,
-            default => self::nativeClassName($reflector),
+            default => NativeReflector::className($reflector),
         };
         $className = $reflector->getName();
         // Read the path offered by the caller and keep the native declaration selected at entry.
-        if ($ownerName !== null && self::nativeClassName($reflector) !== $ownerName) {
+        if ($ownerName !== null && NativeReflector::className($reflector) !== $ownerName) {
             $reflector = new ReflectionClass($ownerName);
             $ownerName = null;
         }
 
         $definitions = self::metadataDefinitions($reflector, $name);
         // Custom attribute readers may retarget the borrowed reflector during a read.
-        if ($ownerName !== null && self::nativeClassName($reflector) !== $ownerName) {
+        if ($ownerName !== null && NativeReflector::className($reflector) !== $ownerName) {
             $reflector = new ReflectionClass($ownerName);
             $ownerName = null;
             $definitions = self::metadataDefinitions($reflector, $name);
@@ -415,15 +414,7 @@ final class Reflection
         return [$className, $reflector, $definitions, $ownerName];
     }
 
-    /**
-     * @param ReflectionClass<covariant object> $reflector
-     * @return class-string
-     */
-    private static function nativeClassName(ReflectionClass $reflector): string
-    {
-        $getName = self::$classNameReader ??= new ReflectionMethod(ReflectionClass::class, 'getName');
-
-        /** @var class-string */
+    /** @var class-string */
         return $getName->invoke($reflector);
     }
 
@@ -435,9 +426,9 @@ final class Reflection
      */
     private static function readDeepMembers(ReflectionClass $reflector, string $ownerName, string $query): array
     {
-        if (self::nativeClassName($reflector) === $ownerName) {
+        if (NativeReflector::className($reflector) === $ownerName) {
             $members = $reflector->$query();
-            if (self::nativeClassName($reflector) === $ownerName) {
+            if (NativeReflector::className($reflector) === $ownerName) {
                 return $members;
             }
         }

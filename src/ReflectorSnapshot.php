@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Componenta\Reflection;
 
 use Closure;
+use Componenta\Reflection\Internal\NativeReflector;
 use PropertyHookType;
 use ReflectionClass;
 use ReflectionFunction;
@@ -12,7 +13,6 @@ use ReflectionFunctionAbstract;
 use ReflectionMethod;
 use ReflectionParameter;
 use ReflectionProperty;
-use Reflector;
 
 /**
  * Reconstruct native declaration reflectors without sharing caller-owned handles.
@@ -31,13 +31,7 @@ final class ReflectorSnapshot
      */
     public static function classDeclaration(ReflectionClass $source): ReflectionClass
     {
-        if ($source::class === ReflectionClass::class) {
-            return new ReflectionClass($source->getName());
-        }
-
-        /** @var class-string<T> $name */
-        $name = self::native($source, ReflectionClass::class, 'getName');
-        return new ReflectionClass($name);
+        return new ReflectionClass(NativeReflector::className($source));
     }
 
     /**
@@ -109,7 +103,7 @@ final class ReflectorSnapshot
         ReflectionClass|ReflectionMethod|ReflectionProperty|ReflectionParameter $second,
     ): bool {
         if ($first instanceof ReflectionClass && $second instanceof ReflectionClass) {
-            return self::classDeclaration($first)->getName() === self::classDeclaration($second)->getName();
+            return NativeReflector::className($first) === NativeReflector::className($second);
         }
 
         if ($first instanceof ReflectionParameter && $second instanceof ReflectionParameter) {
@@ -144,9 +138,7 @@ final class ReflectorSnapshot
             return true;
         }
 
-        return $method::class === ReflectionMethod::class
-            ? $method->isClosure()
-            : self::native($method, ReflectionMethod::class, 'isClosure') === true;
+        return NativeReflector::isClosure($method);
     }
 
     private static function sameFunction(ReflectionFunctionAbstract $first, ReflectionFunctionAbstract $second): bool
@@ -173,9 +165,9 @@ final class ReflectorSnapshot
         }
 
         /** @var ReflectionFunctionAbstract $function */
-        $function = self::native($source, ReflectionParameter::class, 'getDeclaringFunction');
+        $function = NativeReflector::read($source, ReflectionParameter::class, 'getDeclaringFunction');
         /** @var int $position */
-        $position = self::native($source, ReflectionParameter::class, 'getPosition');
+        $position = NativeReflector::read($source, ReflectionParameter::class, 'getPosition');
         return [$function, $position];
     }
 
@@ -188,9 +180,9 @@ final class ReflectorSnapshot
         }
 
         /** @var ReflectionClass<object> $owner */
-        $owner = self::native($source, $base, 'getDeclaringClass');
+        $owner = NativeReflector::read($source, $base, 'getDeclaringClass');
         /** @var string $name */
-        $name = self::native($source, $base, 'getName');
+        $name = NativeReflector::read($source, $base, 'getName');
         return [$owner, $name];
     }
 
@@ -198,14 +190,6 @@ final class ReflectorSnapshot
     {
         return $source::class === ReflectionProperty::class
             ? $source->isDefault()
-            : self::native($source, ReflectionProperty::class, 'isDefault') === true;
-    }
-
-    /** @param class-string $base */
-    private static function native(Reflector $source, string $base, string $method): mixed
-    {
-        /** @var array<class-string, array<string, ReflectionMethod>> $readers */
-        static $readers = [];
-        return ($readers[$base][$method] ??= new ReflectionMethod($base, $method))->invoke($source);
+            : NativeReflector::read($source, ReflectionProperty::class, 'isDefault') === true;
     }
 }
