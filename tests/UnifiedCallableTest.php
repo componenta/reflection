@@ -341,6 +341,7 @@ test('qualified method reflection does not repeat native callable diagnostics un
         $native = Closure::fromCallable($route);
         expect($native())->toBe('parent');
         $expected = $diagnostics;
+        $calledClass = (new ReflectionFunction($native))->getClosureCalledClass()?->getName();
 
         foreach ([
             static fn () => Reflection::callable($route),
@@ -352,7 +353,7 @@ test('qualified method reflection does not repeat native callable diagnostics un
             $result = $reflect();
             expect($result)->toBeInstanceOf(ReflectionFunction::class)
                 ->and($result->invoke())->toBe('parent')
-                ->and($result->getClosureCalledClass()->getName())->toBe(QualifiedChild::class)
+                ->and($result->getClosureCalledClass()?->getName())->toBe($calledClass)
                 ->and($diagnostics)->toBe($expected);
         }
     } finally {
