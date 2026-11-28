@@ -121,6 +121,9 @@ final class Reflection
     /** @param callable $callable */
     public static function callable(callable|array $callable): ReflectionFunctionAbstract
     {
+        if (is_string($callable)) {
+            return self::reflectString($callable, true);
+        }
         if (is_object($callable)) {
             return $callable instanceof Closure
                 ? self::closure($callable, true)
@@ -166,26 +169,7 @@ final class Reflection
         }
 
         if (is_string($callable)) {
-            $separator = strrpos($callable, '::');
-            if ($separator !== false) {
-                $class = substr($callable, 0, $separator);
-                $method = substr($callable, $separator + 2);
-
-                // Native callable parameter validation can admit relative names in
-                // this class's scope. Reject them before autoloading a pseudo-owner.
-                if (($separator <= 6 || $class[0] === '\\') && is_relative_callable_owner($class)) {
-                    throw new TypeError('Relative callable owners require an explicitly captured Closure.');
-                }
-
-                return self::method($class, $method, $cached, staticOwner: true);
-            }
-
-            if (!$cached) {
-                return new ReflectionFunction($callable);
-            }
-            $key = self::functionKey($callable);
-
-            return self::$functions[$key] ??= new CachedFunctionReflection($callable);
+            return self::reflectString($callable, $cached);
         }
 
         if (is_array($callable)) {
@@ -212,6 +196,31 @@ final class Reflection
         }
 
         return self::invokable($callable, $cached);
+    }
+
+    /** Inspect a string already validated as a native callable. */
+    private static function reflectString(string $callable, bool $cached): ReflectionFunctionAbstract
+    {
+        $separator = strrpos($callable, '::');
+        if ($separator !== false) {
+            $class = substr($callable, 0, $separator);
+            $method = substr($callable, $separator + 2);
+
+            // Native callable parameter validation can admit relative names in
+            // this class's scope. Reject them before autoloading a pseudo-owner.
+            if (($separator <= 6 || $class[0] === '\\') && is_relative_callable_owner($class)) {
+                throw new TypeError('Relative callable owners require an explicitly captured Closure.');
+            }
+
+            return self::method($class, $method, $cached, staticOwner: true);
+        }
+
+        if (!$cached) {
+            return new ReflectionFunction($callable);
+        }
+        $key = self::functionKey($callable);
+
+        return self::$functions[$key] ??= new CachedFunctionReflection($callable);
     }
 
     /**
@@ -609,8 +618,8 @@ final class Reflection
     {
         if ($cached) {
             $key = self::classKey($class) . '::' . strtolower($method);
-            if (isset(self::$methods[$key])) {
-                $reflection = self::$methods[$key];
+            $reflection = self::$methods[$key] ?? null;
+            if ($reflection !== null) {
                 if ($reflection->isPublic() && (!$staticOwner || $reflection->isStatic())) {
                     return $reflection;
                 }

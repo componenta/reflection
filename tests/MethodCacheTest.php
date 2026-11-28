@@ -67,3 +67,48 @@ test('the direct invocation cache never makes instance methods static', function
     expect(Reflection::tryCallable([$receiver::class, '__invoke']))->toBeNull()
         ->and(Reflection::callable([$receiver, '__invoke']))->toBe($cached);
 });
+
+
+test('direct non-public invocation and explicit magic invocation never share callable eligibility', function (): void {
+    // PHP warns when declaring a non-public magic method. Preserve that
+    // diagnostic in the test without adding a warning to the test file itself.
+    $warnings = [];
+    set_error_handler(static function (int $severity, string $message) use (&$warnings): bool {
+        if ($severity === E_WARNING && str_contains($message, '::__invoke() must have public visibility')) {
+            $warnings[] = $message;
+            return true;
+        }
+        return false;
+    });
+    try {
+        $receiver = eval('return new class {
+            protected function __invoke(): string { return "direct"; }
+            public function __call(string $method, array $args): string { return "magic"; }
+        };');
+    } finally {
+        restore_error_handler();
+    }
+
+    expect($warnings)->not->toBeEmpty()
+        ->and(is_callable($receiver))->toBeTrue()
+        ->and($receiver())->toBe('direct')
+        ->and(is_callable([$receiver, '__invoke']))->toBeTrue()
+        ->and($receiver->__invoke())->toBe('magic');
+
+    foreach ([true, false] as $directFirst) {
+        Reflection::clearReflectors();
+        $pair = [$receiver, '__invoke'];
+        if (!$directFirst) {
+            expect(Reflection::tryCallable($pair))->toBeNull();
+        }
+        $direct = Reflection::callable($receiver);
+        expect($direct->isProtected())->toBeTrue()
+            ->and(Reflection::tryCallable($receiver))->toBe($direct)
+            ->and(Reflection::tryCallable($receiver, cached: false)->isProtected())->toBeTrue()
+            ->and(Reflection::tryCallable($pair))->toBeNull()
+            ->and(Reflection::tryCallable($pair, cached: false))->toBeNull();
+        $capture = \Componenta\Reflection\CallableInspector::tryCapture($pair);
+        expect($capture())->toBe('magic')
+            ->and(Reflection::tryCallable($capture))->toBeNull();
+    }
+});

@@ -47,6 +47,7 @@ $classHandle = Reflection::class(Subject::class);
 
 $cases = [
     'callable.function' => static fn () => Reflection::callable($function),
+    'reflect.function' => static fn () => Reflection::reflect($function),
     'callable.static_string' => static fn () => Reflection::callable($static),
     'callable.method_pair' => static fn () => Reflection::callable($pair),
     'callable.closure_warm' => static fn () => Reflection::callable($closure),
