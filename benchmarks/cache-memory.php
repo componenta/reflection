@@ -53,6 +53,14 @@ function cacheCounts(): array
     foreach (['classes', 'functions', 'methods', 'metadata'] as $name) {
         $value = new ReflectionProperty(Reflection::class, $name)->getValue();
         $result[$name] = $value === null ? 0 : count($value);
+        if ($name === 'metadata') {
+            $result['metadata_queries'] = 0;
+            if ($value !== null) {
+                foreach ($value as $entries) {
+                    $result['metadata_queries'] += count($entries);
+                }
+            }
+        }
     }
     return $result;
 }
@@ -81,6 +89,20 @@ runCase('unique.methods', $classes, static fn ($name) => Reflection::callable([$
 runCase('alias.classes', $aliases, static fn ($name) => Reflection::class($name));
 runCase('alias.methods', $aliases, static fn ($name) => Reflection::callable([$name, 'run']));
 runCase('missing.classes', $classes, static fn ($name) => Reflection::class($name . 'Missing'));
+
+// Composer's autoloader maintains its own negative lookup table. Repeat with
+// registered loaders temporarily disabled, after all benchmark symbols exist.
+$loaders = spl_autoload_functions();
+foreach ($loaders as $loader) {
+    spl_autoload_unregister($loader);
+}
+try {
+    runCase('missing.no_autoload', $classes, static fn ($name) => Reflection::class($name . 'Absent'));
+} finally {
+    foreach ($loaders as $loader) {
+        spl_autoload_register($loader);
+    }
+}
 runCase('metadata.misses', $classes, static function ($name): void {
     Reflection::hasMetadata(Reflection::class(AliasTarget::class), $name);
 });

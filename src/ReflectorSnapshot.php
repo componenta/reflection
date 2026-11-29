@@ -31,7 +31,9 @@ final class ReflectorSnapshot
      */
     public static function classDeclaration(ReflectionClass $source): ReflectionClass
     {
-        return new ReflectionClass(NativeReflector::className($source));
+        return new ReflectionClass($source::class === ReflectionClass::class
+            ? $source->getName()
+            : NativeReflector::className($source));
     }
 
     /**
@@ -47,7 +49,10 @@ final class ReflectorSnapshot
         ?ReflectionClass $lookupClass = null,
     ): ?ReflectionMethod {
         [$owner, $name] = self::member($source);
-        if (self::isInstanceSpecificMethod($source, $owner, $name)) {
+        if ($source::class === ReflectionMethod::class
+            ? ($source->isClosure() || ($source->class === Closure::class && strcasecmp($name, '__invoke') === 0))
+            : self::isInstanceSpecificMethod($source, $owner, $name)
+        ) {
             return null;
         }
 
@@ -103,16 +108,26 @@ final class ReflectorSnapshot
         ReflectionClass|ReflectionMethod|ReflectionProperty|ReflectionParameter $second,
     ): bool {
         if ($first instanceof ReflectionClass && $second instanceof ReflectionClass) {
+            if ($first::class === ReflectionClass::class && $second::class === ReflectionClass::class) {
+                return $first->getName() === $second->getName();
+            }
             return NativeReflector::className($first) === NativeReflector::className($second);
         }
 
         if ($first instanceof ReflectionParameter && $second instanceof ReflectionParameter) {
+            if ($first::class === ReflectionParameter::class && $second::class === ReflectionParameter::class) {
+                return $first->getPosition() === $second->getPosition()
+                    && self::sameFunction($first->getDeclaringFunction(), $second->getDeclaringFunction());
+            }
             [$left, $leftPosition] = self::parameter($first);
             [$right, $rightPosition] = self::parameter($second);
             return $leftPosition === $rightPosition && self::sameFunction($left, $right);
         }
 
         if ($first instanceof ReflectionMethod && $second instanceof ReflectionMethod) {
+            if ($first::class === ReflectionMethod::class && $second::class === ReflectionMethod::class) {
+                return self::sameNativeMethod($first, $second);
+            }
             [$left, $leftName] = self::member($first);
             [$right, $rightName] = self::member($second);
             return !self::isInstanceSpecificMethod($first, $left, $leftName)
@@ -123,12 +138,24 @@ final class ReflectorSnapshot
         if ($first instanceof ReflectionProperty && $second instanceof ReflectionProperty
             && self::isDeclaredProperty($first) && self::isDeclaredProperty($second)
         ) {
+            if ($first::class === ReflectionProperty::class && $second::class === ReflectionProperty::class) {
+                return $first->class === $second->class && $first->name === $second->name;
+            }
             [$left, $leftName] = self::member($first);
             [$right, $rightName] = self::member($second);
             return $leftName === $rightName && $left->getName() === $right->getName();
         }
 
         return false;
+    }
+
+    /** Native properties identify the declaring class, not the lookup class. */
+    private static function sameNativeMethod(ReflectionMethod $first, ReflectionMethod $second): bool
+    {
+        return $first->class === $second->class
+            && $first->name === $second->name
+            && !($first->class === Closure::class && strcasecmp($first->name, '__invoke') === 0)
+            && !$first->isClosure() && !$second->isClosure();
     }
 
     /** @param ReflectionClass<object> $owner */
@@ -144,7 +171,8 @@ final class ReflectorSnapshot
     private static function sameFunction(ReflectionFunctionAbstract $first, ReflectionFunctionAbstract $second): bool
     {
         if ($first instanceof ReflectionMethod && $second instanceof ReflectionMethod) {
-            return self::sameDeclaration($first, $second);
+            // getDeclaringFunction() creates native reflectors, not subclasses.
+            return self::sameNativeMethod($first, $second);
         }
         if (!$first instanceof ReflectionFunction || !$second instanceof ReflectionFunction) {
             return false;

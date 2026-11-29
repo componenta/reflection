@@ -104,13 +104,9 @@ final class Reflection
     {
         $callable = inspect_callable($value);
         if ($callable !== null) {
-            try {
-                return is_string($callable)
-                    ? self::reflectString($callable, true)
-                    : self::reflectNonStringCallable($callable);
-            } catch (UnreflectableCallable) {
-                return null;
-            }
+            return is_string($callable)
+                ? self::reflectString($callable, true)
+                : self::reflectNonStringCallable($callable);
         }
 
         return match (true) {
@@ -124,11 +120,12 @@ final class Reflection
     public static function callable(callable|array $callable): ReflectionFunctionAbstract
     {
         if (is_string($callable)) {
-            return self::reflectString($callable, true);
+            return self::reflectString($callable, true)
+                ?? throw self::noConcreteSignature($callable);
         }
         if (is_object($callable)) {
             return $callable instanceof Closure
-                ? self::closure($callable, true)
+                ? (self::closure($callable, true) ?? throw self::noConcreteSignature($callable))
                 : self::invokable($callable, true);
         }
         if (is_array($callable)) {
@@ -141,7 +138,8 @@ final class Reflection
             }
         }
 
-        return self::reflectNonStringCallable($callable);
+        return self::reflectNonStringCallable($callable)
+            ?? throw self::noConcreteSignature($callable);
     }
 
     /**
@@ -151,22 +149,21 @@ final class Reflection
      */
     public static function tryCallable(mixed $value, bool $cached = true): ?ReflectionFunctionAbstract
     {
+        if ($value instanceof Closure) {
+            return self::closure($value, $cached);
+        }
         $callable = inspect_callable($value);
         if ($callable === null) {
             return null;
         }
 
-        try {
-            return is_string($callable)
-                ? self::reflectString($callable, $cached)
-                : self::reflectNonStringCallable($callable, $cached);
-        } catch (UnreflectableCallable) {
-            return null;
-        }
+        return is_string($callable)
+            ? self::reflectString($callable, $cached)
+            : self::reflectNonStringCallable($callable, $cached);
     }
 
     /** @param callable $callable */
-    private static function reflectNonStringCallable(mixed $callable, bool $cached = true): ReflectionFunctionAbstract
+    private static function reflectNonStringCallable(mixed $callable, bool $cached = true): ?ReflectionFunctionAbstract
     {
         if ($callable instanceof Closure) {
             return self::closure($callable, $cached);
@@ -199,7 +196,7 @@ final class Reflection
     }
 
     /** Inspect a string already validated as a native callable. */
-    private static function reflectString(string $callable, bool $cached): ReflectionFunctionAbstract
+    private static function reflectString(string $callable, bool $cached): ?ReflectionFunctionAbstract
     {
         $separator = strrpos($callable, '::');
         if ($separator !== false) {
@@ -554,47 +551,42 @@ final class Reflection
     }
 
     /** @param array<array-key, mixed> $callable */
-    private static function qualifiedMethod(array $callable, bool $staticOwner, bool $cached): ReflectionFunction
+    private static function qualifiedMethod(array $callable, bool $staticOwner, bool $cached): ?ReflectionFunction
     {
         // The detached pair has already passed the native probe. A second
         // callable parameter check would emit duplicate deprecation diagnostics.
         // Native capture preserves which ancestor and called scope PHP selected.
-        $closure = capture_callable($callable, deferAbstractDispatch: false)
-            ?? throw new UnreflectableCallable('Qualified callable has no concrete method to reflect.');
+        $closure = capture_callable($callable, deferAbstractDispatch: false);
+        if ($closure === null) {
+            return null;
+        }
         if ($closure === $callable[0]) {
             return self::closure($closure, $cached);
         }
 
         $reflection = $cached ? new CachedFunctionReflection($closure) : new ReflectionFunction($closure);
         if (CallableInspector::isMagicClosure($reflection)) {
-            throw new UnreflectableCallable('Qualified callable is resolved through magic dispatch.');
+            return null;
         }
         $scope = $reflection->getClosureScopeClass();
-        if ($scope === null) {
-            throw new UnreflectableCallable('Qualified callable has no concrete method to reflect.');
+        if ($scope === null || self::method($scope->getName(), $reflection->getName(), $cached, staticOwner: $staticOwner) === null) {
+            return null;
         }
-        self::method($scope->getName(), $reflection->getName(), $cached, staticOwner: $staticOwner);
         return $reflection;
     }
 
-    private static function closure(Closure $closure, bool $cached): ReflectionFunction
+    private static function closure(Closure $closure, bool $cached): ?ReflectionFunction
     {
         if (!$cached) {
             $reflection = new ReflectionFunction($closure);
-            if (CallableInspector::isMagicClosure($reflection)) {
-                throw new UnreflectableCallable('Callable is resolved through magic dispatch and has no concrete signature.');
-            }
-            return $reflection;
+            return CallableInspector::isMagicClosure($reflection) ? null : $reflection;
         }
         $cache = self::$closures ??= new WeakMap();
         $reflection = ($cache[$closure] ?? null)?->get();
         if ($reflection === null) {
             $reflection = new CachedFunctionReflection($closure);
             if (CallableInspector::isMagicClosure($reflection)) {
-                throw new UnreflectableCallable(sprintf(
-                    'Callable %s() is resolved through magic dispatch and has no concrete method to reflect.',
-                    $reflection->getName(),
-                ));
+                return null;
             }
             $cache[$closure] = WeakReference::create($reflection);
         }
@@ -617,7 +609,7 @@ final class Reflection
     }
 
     /** Validate visibility and dispatch for an explicit method route. */
-    private static function method(string $class, string $method, bool $cached, bool $staticOwner): ReflectionMethod
+    private static function method(string $class, string $method, bool $cached, bool $staticOwner): ?ReflectionMethod
     {
         if ($cached) {
             $key = self::classKey($class) . '::' . strtolower($method);
@@ -626,32 +618,34 @@ final class Reflection
                 if ($reflection->isPublic() && (!$staticOwner || $reflection->isStatic())) {
                     return $reflection;
                 }
-                throw self::invalidMethodDispatch($class, $method);
+                return null;
             }
         }
 
         if (!method_exists($class, $method)) {
-            throw new UnreflectableCallable(sprintf(
-                'Callable %s::%s() is resolved through magic dispatch and has no concrete method to reflect.',
-                $class,
-                $method,
-            ));
+            return null;
         }
 
         $reflection = $cached ? new CachedMethodReflection($class, $method) : new ReflectionMethod($class, $method);
         if (!$reflection->isPublic() || ($staticOwner && !$reflection->isStatic())) {
-            throw self::invalidMethodDispatch($class, $method);
+            return null;
         }
 
         return $cached ? (self::$methods[$key] ??= $reflection) : $reflection;
     }
 
-    private static function invalidMethodDispatch(string $class, string $method): UnreflectableCallable
+    /** @param callable $callable */
+    private static function noConcreteSignature(mixed $callable): UnreflectableCallable
     {
+        $name = match (true) {
+            is_string($callable) => $callable,
+            is_array($callable) => (is_object($callable[0]) ? $callable[0]::class : (string) $callable[0]) . '::' . $callable[1],
+            default => get_debug_type($callable),
+        };
+
         return new UnreflectableCallable(sprintf(
-            'Callable %s::%s() is resolved through magic dispatch rather than the declared method.',
-            $class,
-            $method,
+            'Callable %s is resolved through magic dispatch and has no concrete signature to reflect.',
+            $name,
         ));
     }
 

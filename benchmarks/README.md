@@ -46,3 +46,7 @@ The miss scenarios distinguish unbounded symbol lookups from the bounded
 metadata-miss cache. Reported residual bytes include measurement bookkeeping
 and allocator effects, not automatically a leak. The benchmark generates
 only its own fixed, numbered declarations; it does not evaluate user input.
+
+The memory run also reports the number of cached metadata queries and repeats
+missing-class lookup without registered autoloaders, isolating the negative
+lookup cache of Composer from this library's own caches.

@@ -26,10 +26,10 @@ final class NativeReflector
      */
     public static function className(ReflectionClass $source): string
     {
-        if (in_array($source::class, [
-            ReflectionClass::class, ReflectionObject::class,
-            CachedClassReflection::class, CachedObjectReflection::class,
-        ], true)) {
+        $type = $source::class;
+        if ($type === ReflectionClass::class || $type === ReflectionObject::class
+            || $type === CachedClassReflection::class || $type === CachedObjectReflection::class
+        ) {
             return $source->getName();
         }
 
@@ -39,10 +39,9 @@ final class NativeReflector
 
     public static function hasNativeFunctionReaders(ReflectionFunctionAbstract $source): bool
     {
-        return in_array($source::class, [
-            ReflectionFunction::class, ReflectionMethod::class,
-            CachedFunctionReflection::class, CachedMethodReflection::class,
-        ], true);
+        $type = $source::class;
+        return $type === ReflectionFunction::class || $type === ReflectionMethod::class
+            || $type === CachedFunctionReflection::class || $type === CachedMethodReflection::class;
     }
 
     public static function isClosure(ReflectionFunctionAbstract $source): bool

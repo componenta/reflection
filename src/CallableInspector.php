@@ -79,7 +79,9 @@ final class CallableInspector
             return false;
         }
 
-        if (NativeReflector::hasNativeFunctionReaders($reflection)) {
+        if ($reflection::class === ReflectionFunction::class
+            || $reflection::class === Internal\CachedFunctionReflection::class
+        ) {
             if (!$reflection->isInternal() || ($scope = $reflection->getClosureScopeClass()) === null) {
                 return false;
             }
@@ -107,16 +109,18 @@ final class CallableInspector
     /** Includes the instance-specific native Closure::__invoke reflector. */
     public static function isClosureDeclaration(ReflectionFunctionAbstract $reflection): bool
     {
-        if (NativeReflector::isClosure($reflection)) {
+        if (NativeReflector::hasNativeFunctionReaders($reflection)) {
+            return $reflection->isClosure()
+                || ($reflection instanceof ReflectionMethod
+                    && $reflection->class === Closure::class
+                    && strcasecmp($reflection->name, '__invoke') === 0);
+        }
+
+        if (NativeReflector::read($reflection, ReflectionFunctionAbstract::class, 'isClosure') === true) {
             return true;
         }
         if (!$reflection instanceof ReflectionMethod) {
             return false;
-        }
-
-        if (NativeReflector::hasNativeFunctionReaders($reflection)) {
-            return $reflection->getDeclaringClass()->getName() === Closure::class
-                && strcasecmp($reflection->getName(), '__invoke') === 0;
         }
 
         /** @var ReflectionClass<object> $owner */

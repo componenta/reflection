@@ -426,3 +426,42 @@ test('long-running reflection metadata caches release short-lived closures and i
         Reflection::clearReflectors();
     }
 });
+
+
+test('nullable callable lookup keeps native misses distinct from application exceptions', function (): void {
+    $subject = new class {
+        public function __call(string $name, array $args): string { return $name; }
+    };
+    $route = [$subject, 'missing'];
+    $closure = \Componenta\Reflection\CallableInspector::tryCapture($route);
+    foreach ([$route, $closure] as $candidate) {
+        expect(Reflection::reflect($candidate))->toBeNull()
+            ->and(Reflection::tryCallable($candidate))->toBeNull()
+            ->and(Reflection::tryCallable($candidate, cached: false))->toBeNull()
+            ->and(fn () => Reflection::callable($candidate))->toThrow(\InvalidArgumentException::class, 'magic dispatch');
+    }
+
+    $name = __NAMESPACE__ . '\\NativeMissExceptionLoader';
+    $failure = new \Componenta\Reflection\Internal\UnreflectableCallable('Application failure, not a native miss.');
+    $loader = static function (string $class) use ($name, $failure): void {
+        if ($class === $name) {
+            throw $failure;
+        }
+    };
+    spl_autoload_register($loader);
+    try {
+        foreach ([
+            static fn () => Reflection::reflect([$name, 'method']),
+            static fn () => Reflection::tryCallable([$name, 'method']),
+        ] as $operation) {
+            try {
+                $operation();
+                throw new \LogicException('Expected application exception.');
+            } catch (\Componenta\Reflection\Internal\UnreflectableCallable $error) {
+                expect($error)->toBe($failure);
+            }
+        }
+    } finally {
+        spl_autoload_unregister($loader);
+    }
+});
