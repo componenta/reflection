@@ -1,0 +1,153 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Componenta\Reflection\Internal;
+
+use Generator;
+use ReflectionAttribute;
+use WeakMap;
+
+/**
+ * A lazy index for immutable, library-owned class declarations.
+ * No object reflector, attribute instance, query result or application value
+ * is retained. Only native attribute definitions are indexed.
+ *
+ * @internal
+ * @phpstan-type Entry array{string, list<ReflectionAttribute<object>>}
+ */
+final class DeepMetadataIndex
+{
+    private const int MISS_LIMIT = 16;
+
+    /** @var WeakMap<CachedClassReflection<covariant object>, self>|null */
+    private static ?WeakMap $indexes = null;
+
+    /** @var list<Entry>|null */
+    private ?array $all = null;
+
+    /** @var array<string, list<Entry>> */
+    private array $byName = [];
+
+    /** @var array<string, ReflectionAttribute<object>|null> */
+    private array $first = [];
+
+    private int $misses = 0;
+
+    private function __construct() {}
+
+    /** @param CachedClassReflection<covariant object> $reflector */
+    public static function for(CachedClassReflection $reflector): self
+    {
+        $indexes = self::$indexes ??= new WeakMap();
+        return $indexes[$reflector] ??= new self();
+    }
+
+    public static function clear(): void
+    {
+        self::$indexes = null;
+    }
+
+    /**
+     * Short lookups keep their original short-circuit behavior until the full
+     * index is needed. Cache hits and a bounded number of negative queries.
+     *
+     * @param CachedClassReflection<covariant object> $reflector
+     * @return ReflectionAttribute<object>|null
+     */
+    public function first(CachedClassReflection $reflector, string $name): ?ReflectionAttribute
+    {
+        $key = strtolower($name);
+        if ($this->all !== null) {
+            return $this->byName[$key][0][1][0] ?? null;
+        }
+
+        if (array_key_exists($key, $this->first)) {
+            return $this->first[$key];
+        }
+
+        foreach (self::scan($reflector, $name) as [, $attributes]) {
+            return $this->first[$key] = $attributes[0];
+        }
+
+        if ($this->misses < self::MISS_LIMIT) {
+            ++$this->misses;
+            $this->first[$key] = null;
+        }
+        return null;
+    }
+
+    /**
+     * Build the name index only when a full traversal is requested.
+     * Publish the complete index before any attribute constructor can run.
+     *
+     * @param CachedClassReflection<covariant object> $reflector
+     * @return list<Entry>
+     */
+    public function definitions(CachedClassReflection $reflector, ?string $name): array
+    {
+        if ($this->all === null) {
+            $all = [];
+            $byName = [];
+            foreach (self::scan($reflector, null) as [$path, $attributes]) {
+                $all[] = [$path, $attributes];
+                $groups = [];
+                foreach ($attributes as $attribute) {
+                    $groups[strtolower($attribute->getName())][] = $attribute;
+                }
+                foreach ($groups as $key => $group) {
+                    $byName[$key][] = [$path, $group];
+                }
+            }
+            $this->byName = $byName;
+            $this->all = $all;
+            $this->first = [];
+            $this->misses = 0;
+        }
+
+        return $name === null ? $this->all : ($this->byName[strtolower($name)] ?? []);
+    }
+
+    /**
+     * Only called with an immutable class reflector, never a ReflectionObject
+     * (which may initialize a lazy object) or a caller-defined subclass.
+     *
+     * @param CachedClassReflection<covariant object> $reflector
+     * @return Generator<int, Entry>
+     */
+    private static function scan(CachedClassReflection $reflector, ?string $name): Generator
+    {
+        $class = $reflector->getName();
+        $attributes = $reflector->getAttributes($name);
+        if ($attributes !== []) {
+            yield [$class, $attributes];
+        }
+
+        foreach ($reflector->getMethods() as $method) {
+            $attributes = $method->getAttributes($name);
+            if ($attributes !== []) {
+                yield [$class . '::' . $method->getName() . '()', $attributes];
+            }
+        }
+
+        foreach ($reflector->getProperties() as $property) {
+            $attributes = $property->getAttributes($name);
+            if ($attributes !== []) {
+                yield [$class . '::$' . $property->getName(), $attributes];
+            }
+            foreach ($property->getHooks() as $hook) {
+                $attributes = $hook->getAttributes($name);
+                if ($attributes !== []) {
+                    yield [$class . '::' . $hook->getName() . '()', $attributes];
+                }
+            }
+        }
+
+        foreach ($reflector->getReflectionConstants() as $constant) {
+            $attributes = $constant->getAttributes($name);
+            if ($attributes !== []) {
+                yield [$class . '::' . $constant->getName(), $attributes];
+            }
+        }
+    }
+}

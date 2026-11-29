@@ -10,6 +10,7 @@ use Componenta\Reflection\Internal\CachedFunctionReflection;
 use Componenta\Reflection\Internal\CachedMethodReflection;
 use Componenta\Reflection\Internal\CachedObjectReflection;
 use Componenta\Reflection\Internal\CompositeTypeMembers;
+use Componenta\Reflection\Internal\DeepMetadataIndex;
 use Componenta\Reflection\Internal\NativeReflector;
 use Componenta\Reflection\Internal\UnreflectableCallable;
 use ReflectionAttribute;
@@ -266,6 +267,16 @@ final class Reflection
      */
     public static function getDeepMetadata(ReflectionClass $reflector, ?string $name = null): array
     {
+        if ($reflector instanceof CachedClassReflection) {
+            /** @var list<array{string, list<ReflectionAttribute<T>>}> $definitions */
+            $definitions = DeepMetadataIndex::for($reflector)->definitions($reflector, $name);
+            $result = [];
+            foreach ($definitions as [$path, $attributes]) {
+                $result[$path] = self::instantiateMetadata($attributes);
+            }
+            return $result;
+        }
+
         // Attribute constructors can change a caller-owned reflector.
         /** @var list<array{string, list<ReflectionAttribute<T>>}> $definitions */
         $definitions = [];
@@ -306,6 +317,11 @@ final class Reflection
      */
     public static function getFirstDeepMetadata(ReflectionClass $reflector, string $name): ?object
     {
+        if ($reflector instanceof CachedClassReflection) {
+            /** @var T|null */
+            return DeepMetadataIndex::for($reflector)->first($reflector, $name)?->newInstance();
+        }
+
         [, $reflector, $classDefinitions, $ownerName] = self::deepClassDefinitions($reflector, $name);
         if ($classDefinitions !== null) {
             return $classDefinitions[0]->newInstance();
@@ -348,6 +364,10 @@ final class Reflection
      */
     public static function hasDeepMetadata(ReflectionClass $reflector, string $name): bool
     {
+        if ($reflector instanceof CachedClassReflection) {
+            return DeepMetadataIndex::for($reflector)->first($reflector, $name) !== null;
+        }
+
         [, $reflector, $classDefinitions, $ownerName] = self::deepClassDefinitions($reflector, $name);
         if ($classDefinitions !== null) {
             return true;
@@ -390,6 +410,7 @@ final class Reflection
         self::$metadata = null;
         NativeReflector::clear();
         CompositeTypeMembers::clear();
+        DeepMetadataIndex::clear();
     }
 
     /**
