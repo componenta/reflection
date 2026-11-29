@@ -350,3 +350,135 @@ test('wide captured closures retain their receiver and called class', function (
     $source = new ReflectionFunction($receiver->run(...))->getParameters()[5];
     expect(ReflectorSnapshot::parameterDeclaration($source)->getDeclaringFunction()->getClosureThis())->toBe($receiver);
 });
+
+final class DerivedProperty extends ReflectionProperty
+{
+    public function getName(): string { return 'unrelated'; }
+    public function getDeclaringClass(): ReflectionClass { return new ReflectionClass(\stdClass::class); }
+    public function isDefault(): bool { return !parent::isDefault(); }
+}
+
+final class OtherDeclaration
+{
+    public string $value = 'other';
+    public static function run(int &$number, string $label = 'label'): string { return $label; }
+}
+
+function firstNamed(int $value, int $other = 0): int { return $value; }
+function secondNamed(int $value, int $other = 0): int { return $value; }
+
+/**
+ * Each group is assigned by the fixture declaration, not by the implementation.
+ * Null identity means that the native declaration cannot be reconstructed.
+ *
+ * @param list<array{ReflectionClass|ReflectionMethod|ReflectionProperty|ReflectionParameter, ?string}> $declarations
+ */
+function assertDeclarationIdentity(array $declarations): void
+{
+    foreach ($declarations as $leftIndex => [$left, $leftIdentity]) {
+        foreach ($declarations as $rightIndex => [$right, $rightIdentity]) {
+            expect(ReflectorSnapshot::sameDeclaration($left, $right))
+                ->toBe($leftIdentity !== null && $leftIdentity === $rightIdentity,
+                    sprintf('declarations %d (%s) and %d (%s)', $leftIndex, $leftIdentity ?? 'unknown', $rightIndex, $rightIdentity ?? 'unknown'));
+        }
+    }
+}
+
+test('class identity ignores subclass readers but distinguishes different native declarations', function (): void {
+    $subject = new Subject();
+    $child = new Child();
+    assertDeclarationIdentity([
+        [new ReflectionClass(Subject::class), 'subject'],
+        [new ReflectionObject($subject), 'subject'],
+        [new DerivedClass(Subject::class), 'subject'],
+        [new ReflectionClass(Child::class), 'child'],
+        [new ReflectionObject($child), 'child'],
+        [new DerivedClass(Child::class), 'child'],
+        [new ReflectionClass(\stdClass::class), 'std'],
+    ]);
+
+    expect(ReflectorSnapshot::classDeclaration(new ReflectionObject($child))->getName())->toBe(Child::class)
+        ->and(ReflectorSnapshot::classDeclaration(new DerivedClass(Child::class))->getName())->toBe(Child::class);
+});
+
+test('method identity distinguishes owners names and instance-specific captures in both directions', function (): void {
+    $closure = static fn (int $value): int => $value;
+    assertDeclarationIdentity([
+        [new ReflectionMethod(Subject::class, 'run'), 'subject-run'],
+        [new ReflectionMethod(Child::class, 'RUN'), 'subject-run'],
+        [new DerivedMethod(Subject::class, 'run'), 'subject-run'],
+        [new DerivedMethod(Child::class, 'run'), 'subject-run'],
+        [new ReflectionMethod(Subject::class, 'instance'), 'subject-instance'],
+        [new DerivedMethod(Subject::class, 'instance'), 'subject-instance'],
+        [new ReflectionMethod(OtherDeclaration::class, 'run'), 'other-run'],
+        [new DerivedMethod(OtherDeclaration::class, 'run'), 'other-run'],
+        [new ReflectionMethod($closure, '__invoke'), null],
+        [new DerivedMethod($closure, '__invoke'), null],
+    ]);
+
+    expect(ReflectorSnapshot::methodDeclaration(new DerivedMethod($closure, '__invoke')))->toBeNull()
+        ->and(ReflectorSnapshot::methodDeclaration(new ReflectionMethod(StaticLookupChild::class, 'called'), new DerivedClass(StaticLookupChild::class))->invoke(null))
+        ->toBe(StaticLookupChild::class);
+});
+
+test('property identity distinguishes native declarations from dynamic properties despite overridden readers', function (): void {
+    $dynamicOwner = new \stdClass();
+    $dynamicOwner->value = 'dynamic';
+    assertDeclarationIdentity([
+        [new ReflectionProperty(Subject::class, 'value'), 'subject-value'],
+        [new ReflectionProperty(Child::class, 'value'), 'subject-value'],
+        [new DerivedProperty(Subject::class, 'value'), 'subject-value'],
+        [new DerivedProperty(Child::class, 'value'), 'subject-value'],
+        [new ReflectionProperty(Subject::class, 'hook'), 'subject-hook'],
+        [new DerivedProperty(Subject::class, 'hook'), 'subject-hook'],
+        [new ReflectionProperty(OtherDeclaration::class, 'value'), 'other-value'],
+        [new DerivedProperty(OtherDeclaration::class, 'value'), 'other-value'],
+        [new ReflectionProperty($dynamicOwner, 'value'), null],
+        [new DerivedProperty($dynamicOwner, 'value'), null],
+    ]);
+
+    $copy = ReflectorSnapshot::propertyDeclaration(new DerivedProperty(Subject::class, 'value'));
+    expect($copy)->toBeInstanceOf(ReflectionProperty::class)
+        ->and($copy->getName())->toBe('value')
+        ->and($copy->getDeclaringClass()->getName())->toBe(Subject::class)
+        ->and($copy->getValue(new Subject()))->toBe('original')
+        ->and(ReflectorSnapshot::propertyDeclaration(new DerivedProperty($dynamicOwner, 'value')))->toBeNull();
+});
+
+test('parameter identity distinguishes positions functions methods and native closure instances', function (): void {
+    $first = __NAMESPACE__ . '\\firstNamed';
+    $second = __NAMESPACE__ . '\\secondNamed';
+    $closure = Closure::bind(static fn (int $value, int $other = 0): int => $value, null, null);
+    $anotherClosure = Closure::bind(static fn (int $value, int $other = 0): int => $value, null, null);
+    assertDeclarationIdentity([
+        [new ReflectionParameter($first, 0), 'first-0'],
+        [new DerivedParameter($first, 0), 'first-0'],
+        [new ReflectionParameter($first, 1), 'first-1'],
+        [new DerivedParameter($first, 1), 'first-1'],
+        [new ReflectionParameter($second, 0), 'second-0'],
+        [new DerivedParameter($second, 0), 'second-0'],
+        [new ReflectionParameter([Subject::class, 'run'], 0), 'run-0'],
+        [new DerivedParameter([Child::class, 'run'], 0), 'run-0'],
+        [new ReflectionParameter([Subject::class, 'run'], 1), 'run-1'],
+        [new DerivedParameter([Subject::class, 'run'], 1), 'run-1'],
+        [new ReflectionParameter([OtherDeclaration::class, 'run'], 0), 'other-run-0'],
+        [new ReflectionParameter($closure, 0), 'closure-0'],
+        [new ReflectionParameter($closure, 0), 'closure-0'],
+        [new ReflectionParameter($closure, 1), 'closure-1'],
+        [new ReflectionParameter($anotherClosure, 0), 'other-closure-0'],
+    ]);
+});
+
+test('different reflector kinds never identify the same declaration', function (): void {
+    assertDeclarationIdentity([
+        [new ReflectionClass(Subject::class), 'class'],
+        [new DerivedClass(Subject::class), 'class'],
+        [new ReflectionMethod(Subject::class, 'run'), 'method'],
+        [new DerivedMethod(Subject::class, 'run'), 'method'],
+        [new ReflectionProperty(Subject::class, 'value'), 'property'],
+        [new DerivedProperty(Subject::class, 'value'), 'property'],
+        [new ReflectionParameter([Subject::class, 'run'], 0), 'parameter'],
+        [new DerivedParameter([Subject::class, 'run'], 0), 'parameter'],
+    ]);
+});
+
