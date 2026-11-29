@@ -156,7 +156,7 @@ final class ReflectionType
     }
 
     /**
-     * @param list<NativeReflectionType> $members
+     * @param array<NativeReflectionType> $members
      * @param ReflectionClass<covariant object>|null $scope
      */
     private static function matchUnionMembers(array $members, mixed $value, bool $strict, ?ReflectionClass $scope): bool
