@@ -19,3 +19,30 @@ The optional GitHub Actions benchmark workflow accepts a baseline ref and
 runs the comparison on PHP 8.4 and 8.5. Its push trigger is restricted to
 changes to the benchmark itself; ordinary library changes do not incur
 benchmark runtime.
+
+## Unified primitives and cache memory
+
+    php benchmarks/di-primitives.php /path/to/di-checkout
+    php benchmarks/cache-memory.php .
+    php benchmarks/cache-memory.php /path/to/baseline
+
+The DI comparison uses the actual source files at the pinned DI baseline
+commit e203077d12048936f078d37d1cf3badd661e1716, loaded without container
+initialization or installing DI. PHP 8.4 measures only those compatible
+native primitives; the full DI package requires PHP 8.5.13 or later.
+
+The paired comparison checks equivalent outputs before timing. The DI
+inspection path includes its actual array snapshot and native validation;
+the fresh-reflection path also includes magic-closure detection. The raw
+boolean probe has weaker guarantees than the public inspector (which
+detaches referenced slots); comparisons of derived reflectors also include
+the stronger native-declaration guarantees of the unified implementation.
+Results do not measure complete DI resolution or execution.
+
+The memory benchmark preloads 4096 real declarations and aliases before
+measurement, excludes the symbol table allocation, measures live bytes and
+cache entry counts, and reports the residual after clearReflectors().
+The miss scenarios distinguish unbounded symbol lookups from the bounded
+metadata-miss cache. Reported residual bytes include measurement bookkeeping
+and allocator effects, not automatically a leak. The benchmark generates
+only its own fixed, numbered declarations; it does not evaluate user input.

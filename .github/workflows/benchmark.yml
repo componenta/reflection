@@ -35,8 +35,24 @@ jobs:
           tools: composer:v2
       - run: composer install --no-dev --no-interaction --prefer-dist
       - run: composer install --working-dir=.benchmark-baseline --no-dev --no-interaction --prefer-dist
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: componenta/di
+          ref: e203077d12048936f078d37d1cf3badd661e1716
+          path: .benchmark-di
+          persist-credentials: false
       - name: Compare public APIs
         run: |
           echo "Baseline: $(git -C .benchmark-baseline rev-parse HEAD)"
           echo "Current: $(git rev-parse HEAD)"
           php benchmarks/compare.php .benchmark-baseline .
+      - name: Compare unified native primitives
+        run: |
+          echo "DI baseline: $(git -C .benchmark-di rev-parse HEAD)"
+          php benchmarks/di-primitives.php .benchmark-di
+      - name: Measure reflection cache memory
+        run: |
+          echo "Baseline memory"
+          php benchmarks/cache-memory.php .benchmark-baseline
+          echo "Current memory"
+          php benchmarks/cache-memory.php .
