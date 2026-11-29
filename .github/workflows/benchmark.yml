@@ -9,6 +9,7 @@ on:
         default: main
   push:
     paths:
+      - 'src/**'
       - 'benchmarks/**'
       - '.github/workflows/benchmark.yml'
 
@@ -43,7 +44,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: d437b94194666a8e1cd65932e14fae4ec169cda9
+          ref: 6e3cae03ccba2548b648e0d679ce83585a6eb177
           path: .benchmark-unified-baseline
           persist-credentials: false
       - run: composer install --working-dir=.benchmark-unified-baseline --no-dev --no-interaction --prefer-dist
