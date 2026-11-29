@@ -85,3 +85,59 @@ test('type membership preserves DNF deduplication order and full relative scope 
         ->and(fn () => ReflectionType::getTypeNames($relative, $scope))
         ->toThrow(InvalidArgumentException::class, 'consuming class context');
 });
+
+class RelativeReturnParent {}
+
+final class RelativeReturnChild extends RelativeReturnParent
+{
+    public function parentValue(parent $value): void {}
+    public function selfValue(self $value): void {}
+    public function lateValue(): static { return $this; }
+}
+
+test('relative type operations accept a valid class name as the declaring scope', function (): void {
+    $scope = RelativeReturnChild::class;
+    $child = new RelativeReturnChild();
+    $parent = new RelativeReturnParent();
+    $self = (new ReflectionMethod($scope, 'selfValue'))->getParameters()[0]->getType();
+    $parentType = (new ReflectionMethod($scope, 'parentValue'))->getParameters()[0]->getType();
+    $static = (new ReflectionMethod($scope, 'lateValue'))->getReturnType();
+
+    foreach ([[$self, $child, $scope], [$parentType, $parent, RelativeReturnParent::class], [$static, $child, $scope]] as [$type, $value, $name]) {
+        expect(ReflectionType::getTypeNames($type, $scope))->toBe([$name])
+            ->and(ReflectionType::contains($type, $name, $scope))->toBeTrue()
+            ->and(ReflectionType::match($type, $value, strict: true, scope: $scope))->toBeTrue()
+            ->and(ReflectionType::canCoerce($type, $value, $scope))->toBeTrue()
+            ->and(ReflectionType::coerce($type, $value, $scope))->toBe($value);
+    }
+    expect(ReflectionType::match($static, $parent, strict: true, scope: $scope))->toBeFalse();
+});
+
+test('relative name inspection retains unresolved names while value matching requires a scope', function (): void {
+    $self = (new ReflectionMethod(RelativeReturnChild::class, 'selfValue'))->getParameters()[0]->getType();
+    $parent = (new ReflectionMethod(RelativeReturnChild::class, 'parentValue'))->getParameters()[0]->getType();
+    $static = (new ReflectionMethod(RelativeReturnChild::class, 'lateValue'))->getReturnType();
+
+    foreach ([[$self, 'self'], [$parent, 'parent'], [$static, 'static']] as [$type, $name]) {
+        expect(ReflectionType::getTypeNames($type))->toBe([$name])
+            ->and(ReflectionType::contains($type, $name))->toBeTrue()
+            ->and(fn () => ReflectionType::match($type, new RelativeReturnChild(), strict: true))
+            ->toThrow(InvalidArgumentException::class, 'requires declaring class context')
+            ->and(fn () => ReflectionType::canCoerce($type, new RelativeReturnChild()))
+            ->toThrow(InvalidArgumentException::class, 'requires declaring class context')
+            ->and(fn () => ReflectionType::coerce($type, new RelativeReturnChild()))
+            ->toThrow(InvalidArgumentException::class, 'requires declaring class context');
+    }
+});
+
+test('parent type rejects a scope without a parent instead of returning an unrelated class', function (): void {
+    $type = (new ReflectionMethod(RelativeReturnChild::class, 'parentValue'))->getParameters()[0]->getType();
+
+    expect(fn () => ReflectionType::getTypeNames($type, RelativeReturnParent::class))
+        ->toThrow(InvalidArgumentException::class, 'has no parent class')
+        ->and(fn () => ReflectionType::contains($type, RelativeReturnParent::class, RelativeReturnParent::class))
+        ->toThrow(InvalidArgumentException::class, 'has no parent class')
+        ->and(fn () => ReflectionType::match($type, new RelativeReturnParent(), scope: RelativeReturnParent::class))
+        ->toThrow(InvalidArgumentException::class, 'has no parent class');
+});
+
