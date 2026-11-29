@@ -178,10 +178,6 @@ final class Reflection
             if (str_contains((string) $method, '::')) {
                 return self::qualifiedMethod($callable, $staticOwner, $cached);
             }
-            if (!$staticOwner && !is_object($owner)) {
-                throw new \LogicException('Callable method owner must be an object or class name.');
-            }
-
             return self::method($staticOwner ? $owner : $owner::class, (string) $method, $cached, $staticOwner);
         }
 
