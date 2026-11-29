@@ -186,3 +186,33 @@ test('explicit lookup class retains late static binding without changing declara
         ->and(ReflectorSnapshot::sameDeclaration($source, $withLookup))->toBeTrue()
         ->and(ReflectorSnapshot::sameDeclaration($source, $declaration))->toBeTrue();
 });
+
+
+test('unset native reflector properties do not change declaration identity or reconstruction', function (): void {
+    $class = new ReflectionClass(Subject::class);
+    $method = new ReflectionMethod(Subject::class, 'run');
+    $property = new ReflectionProperty(Subject::class, 'value');
+    $classCopy = ReflectorSnapshot::classDeclaration($class);
+    $methodCopy = ReflectorSnapshot::methodDeclaration($method);
+    $propertyCopy = ReflectorSnapshot::propertyDeclaration($property);
+
+    unset($class->name, $method->name, $method->class, $property->name, $property->class);
+    expect(ReflectorSnapshot::sameDeclaration($class, $classCopy))->toBeTrue()
+        ->and(ReflectorSnapshot::sameDeclaration($classCopy, $class))->toBeTrue()
+        ->and(ReflectorSnapshot::classDeclaration($class)->getName())->toBe(Subject::class)
+        ->and(ReflectorSnapshot::sameDeclaration($method, $methodCopy))->toBeTrue()
+        ->and(ReflectorSnapshot::sameDeclaration($methodCopy, $method))->toBeTrue()
+        ->and(ReflectorSnapshot::methodDeclaration($method)->getName())->toBe('run')
+        ->and(ReflectorSnapshot::sameDeclaration($property, $propertyCopy))->toBeTrue()
+        ->and(ReflectorSnapshot::sameDeclaration($propertyCopy, $property))->toBeTrue()
+        ->and(ReflectorSnapshot::propertyDeclaration($property)->getName())->toBe('value');
+});
+
+test('unset closure invocation metadata does not manufacture a reconstructable declaration', function (): void {
+    $closure = static fn (int $value): int => $value;
+    $source = new ReflectionMethod($closure, '__invoke');
+    unset($source->class, $source->name);
+
+    expect(ReflectorSnapshot::methodDeclaration($source))->toBeNull()
+        ->and(ReflectorSnapshot::sameDeclaration($source, new ReflectionMethod($closure, '__invoke')))->toBeFalse();
+});

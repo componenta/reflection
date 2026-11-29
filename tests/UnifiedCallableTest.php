@@ -465,3 +465,17 @@ test('nullable callable lookup keeps native misses distinct from application exc
         spl_autoload_unregister($loader);
     }
 });
+
+
+test('closure classification tolerates unset native method metadata including cached reflectors', function (): void {
+    $closure = static fn () => 42;
+    $method = new ReflectionMethod($closure, '__invoke');
+    unset($method->name, $method->class);
+    expect(CallableInspector::isClosureDeclaration($method))->toBeTrue();
+
+    $ordinary = Reflection::callable([Handler::class, 'run']);
+    unset($ordinary->name, $ordinary->class);
+    expect(CallableInspector::isClosureDeclaration($ordinary))->toBeFalse()
+        ->and(Reflection::callable([Handler::class, 'run']))->toBe($ordinary)
+        ->and($ordinary->getName())->toBe('run');
+});

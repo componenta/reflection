@@ -112,8 +112,8 @@ final class CallableInspector
         if (NativeReflector::hasNativeFunctionReaders($reflection)) {
             return $reflection->isClosure()
                 || ($reflection instanceof ReflectionMethod
-                    && $reflection->class === Closure::class
-                    && strcasecmp($reflection->name, '__invoke') === 0);
+                    && ($reflection->class ?? $reflection->getDeclaringClass()->getName()) === Closure::class
+                    && strcasecmp($reflection->name ?? $reflection->getName(), '__invoke') === 0);
         }
 
         if (NativeReflector::read($reflection, ReflectionFunctionAbstract::class, 'isClosure') === true) {

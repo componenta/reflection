@@ -32,7 +32,7 @@ final class ReflectorSnapshot
     public static function classDeclaration(ReflectionClass $source): ReflectionClass
     {
         return new ReflectionClass($source::class === ReflectionClass::class
-            ? $source->getName()
+            ? ($source->name ?? $source->getName())
             : NativeReflector::className($source));
     }
 
@@ -50,7 +50,7 @@ final class ReflectorSnapshot
     ): ?ReflectionMethod {
         [$owner, $name] = self::member($source);
         if ($source::class === ReflectionMethod::class
-            ? ($source->isClosure() || ($source->class === Closure::class && strcasecmp($name, '__invoke') === 0))
+            ? ($source->isClosure() || ($owner->getName() === Closure::class && strcasecmp($name, '__invoke') === 0))
             : self::isInstanceSpecificMethod($source, $owner, $name)
         ) {
             return null;
@@ -109,7 +109,7 @@ final class ReflectorSnapshot
     ): bool {
         if ($first instanceof ReflectionClass && $second instanceof ReflectionClass) {
             if ($first::class === ReflectionClass::class && $second::class === ReflectionClass::class) {
-                return $first->getName() === $second->getName();
+                return ($first->name ?? $first->getName()) === ($second->name ?? $second->getName());
             }
             return NativeReflector::className($first) === NativeReflector::className($second);
         }
@@ -139,7 +139,9 @@ final class ReflectorSnapshot
             && self::isDeclaredProperty($first) && self::isDeclaredProperty($second)
         ) {
             if ($first::class === ReflectionProperty::class && $second::class === ReflectionProperty::class) {
-                return $first->class === $second->class && $first->name === $second->name;
+                return ($first->class ?? $first->getDeclaringClass()->getName())
+                    === ($second->class ?? $second->getDeclaringClass()->getName())
+                    && ($first->name ?? $first->getName()) === ($second->name ?? $second->getName());
             }
             [$left, $leftName] = self::member($first);
             [$right, $rightName] = self::member($second);
@@ -152,9 +154,13 @@ final class ReflectorSnapshot
     /** Native properties identify the declaring class, not the lookup class. */
     private static function sameNativeMethod(ReflectionMethod $first, ReflectionMethod $second): bool
     {
-        return $first->class === $second->class
-            && $first->name === $second->name
-            && !($first->class === Closure::class && strcasecmp($first->name, '__invoke') === 0)
+        // Native reflector properties can be unset without changing their
+        // declarations. Use the native getters when a property is absent.
+        $owner = $first->class ?? $first->getDeclaringClass()->getName();
+        $name = $first->name ?? $first->getName();
+        return $owner === ($second->class ?? $second->getDeclaringClass()->getName())
+            && $name === ($second->name ?? $second->getName())
+            && !($owner === Closure::class && strcasecmp($name, '__invoke') === 0)
             && !$first->isClosure() && !$second->isClosure();
     }
 

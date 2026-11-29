@@ -30,7 +30,7 @@ final class NativeReflector
         if ($type === ReflectionClass::class || $type === ReflectionObject::class
             || $type === CachedClassReflection::class || $type === CachedObjectReflection::class
         ) {
-            return $source->getName();
+            return $source->name ?? $source->getName();
         }
 
         /** @var class-string<T> */
