@@ -143,3 +143,25 @@ test('borrowed class and object reflectors continue to follow the selected decla
     expect(shape(Reflection::getDeepMetadata($reflector, Flag::class)))
         ->toBe(shape(Reflection::getDeepMetadata(new ReflectionObject($object), Flag::class)));
 });
+
+
+test('short deep lookups bound negative entries and release an otherwise unowned reflector', function (): void {
+    Reflection::clearReflectors();
+    $cached = new \Componenta\Reflection\Internal\CachedClassReflection(Subject::class);
+    $weak = WeakReference::create($cached);
+    $indexProperty = new \ReflectionProperty(\Componenta\Reflection\Internal\DeepMetadataIndex::class, 'indexes');
+    for ($i = 0; $i < 128; ++$i) {
+        expect(Reflection::hasDeepMetadata($cached, 'MissingShortFlag' . $i))->toBeFalse();
+    }
+    $indexes = $indexProperty->getValue();
+    $index = $indexes[$cached];
+    $first = new \ReflectionProperty($index, 'first');
+    expect(count($first->getValue($index)))->toBe(16)
+        ->and(Reflection::hasDeepMetadata($cached, Flag::class))->toBeTrue()
+        ->and(count($first->getValue($index)))->toBe(17);
+
+    unset($index, $cached);
+    gc_collect_cycles();
+    expect($weak->get())->toBeNull()
+        ->and(count($indexes))->toBe(0);
+});

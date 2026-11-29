@@ -338,3 +338,21 @@ test('native composite cache never memoizes callable availability or conversion 
         ->and(ReflectionType::canCoerce($type, $pair))->toBeTrue()
         ->and(ReflectionType::coerce($type, $pair))->toBe($pair);
 });
+
+
+test('weak composite structure entries disappear even without an explicit cache reset', function (): void {
+    \Componenta\Reflection\Reflection::clearReflectors();
+    $cache = new \ReflectionProperty(\Componenta\Reflection\Internal\CompositeTypeMembers::class, 'cache');
+    $parameter = new \ReflectionParameter(static fn ((FirstType&SecondType)|(FirstType&ThirdType)|null $value) => null, 0);
+    $type = $parameter->getType();
+    $weak = \WeakReference::create($type);
+
+    expect(ReflectionType::match($type, new BothTypes(), strict: true))->toBeTrue()
+        ->and(ReflectionType::getTypeNames($type))->toBe([FirstType::class, SecondType::class, ThirdType::class, 'null']);
+    expect(count($cache->getValue()))->toBeGreaterThan(0);
+
+    unset($type);
+    gc_collect_cycles();
+    expect($weak->get())->toBeNull()
+        ->and(count($cache->getValue()))->toBe(0);
+});
