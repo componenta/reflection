@@ -33,6 +33,12 @@
     },
     "scripts": {
         "test": "@php vendor/bin/pest",
+        "test-coverage": "@php vendor/bin/pest --coverage --min=80",
+        "test-order": [
+            "@php vendor/bin/pest --order-by=random --random-order-seed=17",
+            "@php vendor/bin/pest --order-by=random --random-order-seed=101",
+            "@php vendor/bin/pest --order-by=random --random-order-seed=2026"
+        ],
         "analyse": "@php vendor/bin/phpstan analyse",
         "check": [
             "@analyse",
