@@ -476,3 +476,27 @@ test('union coercion continues after a noncoercible candidate and rejects multip
         ->and(fn () => ReflectionType::coerce($type, '42'))->toThrow(InvalidArgumentException::class, 'ambiguous coercion');
 });
 
+test('a union without callable does not accept an otherwise valid callable', function (): void {
+    $union = parameterType(static fn (int|array $value) => null);
+    $closure = static fn (): int => 42;
+
+    expect(ReflectionType::match($union, $closure, strict: true))->toBeFalse()
+        ->and(ReflectionType::match($union, 'strlen', strict: true))->toBeFalse()
+        ->and(ReflectionType::canCoerce($union, $closure))->toBeFalse()
+        ->and(fn () => ReflectionType::coerce($union, $closure))->toThrow(InvalidArgumentException::class);
+});
+
+test('loose string matching accepts stringable objects but rejects plain objects', function (): void {
+    $type = parameterType(static fn (string $value) => null);
+    expect(ReflectionType::match($type, new StringableValue('text')))->toBeTrue()
+        ->and(ReflectionType::match($type, new \stdClass()))->toBeFalse()
+        ->and(ReflectionType::match($type, []))->toBeFalse()
+        ->and(ReflectionType::match($type, 42))->toBeFalse();
+});
+
+test('union eligibility skips an incompatible class and finds a later valid conversion', function (): void {
+    $type = parameterType(static fn (\stdClass|int $value) => null);
+    expect(ReflectionType::canCoerce($type, '42'))->toBeTrue()
+        ->and(ReflectionType::coerce($type, '42'))->toBe(42);
+});
+
