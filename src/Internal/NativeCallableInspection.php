@@ -14,13 +14,9 @@ use TypeError;
  * The caller has checked both numeric slots. Only native string checks occur here.
  *
  * @internal
- * @param array{0: mixed, 1: mixed} $value
  */
-function is_modern_method_pair(array $value): bool
+function is_modern_method_pair(mixed $owner, mixed $method): bool
 {
-    $owner = $value[0];
-    $method = $value[1];
-
     return is_string($method) && !str_contains($method, '::')
         && (!is_string($owner) || (strlen($owner) > 6 && $owner[0] !== '\\')
             || !is_relative_callable_owner($owner));
@@ -72,7 +68,7 @@ function inspect_callable(
 
         // The strict syntax filter performs no autoload or application calls.
         // Reject prohibited forms before copying either slot.
-        if (!$allowDeprecatedForms && !is_modern_method_pair($value)) {
+        if (!$allowDeprecatedForms && !is_modern_method_pair($value[0], $value[1])) {
             return null;
         }
 
@@ -129,7 +125,7 @@ function capture_callable(
 
         // The strict syntax filter performs no autoload or application calls.
         // Reject prohibited forms before copying either slot.
-        if (!$allowDeprecatedForms && !is_modern_method_pair($value)) {
+        if (!$allowDeprecatedForms && !is_modern_method_pair($value[0], $value[1])) {
             return null;
         }
 
