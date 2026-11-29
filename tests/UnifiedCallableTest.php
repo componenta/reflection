@@ -537,3 +537,27 @@ test('ordered malformed pairs do not trigger autoload or become callable', funct
         spl_autoload_unregister($loader);
     }
 });
+
+
+test('strict owner selection accepts concrete aliases and rejects relative owners without normalizing ordinary names', function (): void {
+    $short = 'Rf' . bin2hex(random_bytes(2));
+    $long = __NAMESPACE__ . '\\selfParentStatic_' . bin2hex(random_bytes(5));
+    foreach ([$short, $long] as $alias) {
+        class_alias(Handler::class, $alias);
+        foreach ([$alias, '\\' . $alias, strtoupper($alias)] as $owner) {
+            $pair = [$owner, 'run'];
+            $string = $owner . '::run';
+            expect(CallableInspector::tryInspect($pair, allowDeprecatedForms: false))->toBe($pair)
+                ->and(CallableInspector::tryInspect($string, allowDeprecatedForms: false))->toBe($string)
+                ->and(CallableInspector::tryCapture($pair, allowDeprecatedForms: false))->toBeInstanceOf(Closure::class)
+                ->and(CallableInspector::tryCapture($string, allowDeprecatedForms: false))->toBeInstanceOf(Closure::class);
+        }
+    }
+
+    foreach (['SELF', 'parent', 'Static', '\\self', '\\\\parent', '\\\\static'] as $owner) {
+        expect(CallableInspector::tryInspect([$owner, 'run'], allowDeprecatedForms: false))->toBeNull()
+            ->and(CallableInspector::tryInspect($owner . '::run', allowDeprecatedForms: false))->toBeNull()
+            ->and(CallableInspector::tryCapture([$owner, 'run'], allowDeprecatedForms: false))->toBeNull()
+            ->and(CallableInspector::tryCapture($owner . '::run', allowDeprecatedForms: false))->toBeNull();
+    }
+});

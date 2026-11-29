@@ -42,12 +42,19 @@ function callable_method_pair(array $value, bool $allowDeprecatedForms): ?array
 function has_relative_callable_owner(string $value): bool
 {
     $separator = strrpos($value, '::');
-    return $separator !== false && is_relative_callable_owner(substr($value, 0, $separator));
+    return $separator !== false
+        && ($separator <= 6 || $value[0] === '\\')
+        && is_relative_callable_owner(substr($value, 0, $separator));
 }
 
 /** @internal */
 function is_relative_callable_owner(string $owner): bool
 {
+    // Relative owner tokens contain at most six characters, apart from
+    // leading namespace separators. Avoid normalizing ordinary class names.
+    if (strlen($owner) > 6 && $owner[0] !== '\\') {
+        return false;
+    }
     return in_array(strtolower(ltrim($owner, '\\')), ['self', 'parent', 'static'], true);
 }
 

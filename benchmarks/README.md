@@ -55,3 +55,8 @@ The callable benchmark distinguishes raw DI predicates/capture (which do not
 own the array slots) from DI with its actual detachment step. Strict-mode
 inspection has additional rejection guarantees. These rows must not be
 interpreted as equivalent cost when the baseline lacks those guarantees.
+
+Ordered, reversed-key and referenced pairs are measured separately so an
+optimization for the common array representation does not hide regressions
+for other valid representations. Closure capture is compared against the
+identity operation, since an existing Closure needs no further capture.

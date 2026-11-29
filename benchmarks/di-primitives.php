@@ -76,6 +76,7 @@ $classCopy = ReflectionSnapshot::forConstruction($class);
 $function = 'strlen';
 $static = Base::class . '::run';
 $pair = [Base::class, 'run'];
+$reversed = [1 => 'run', 0 => Base::class];
 $instance = [$subject, 'instance'];
 $ownerSlot = Base::class;
 $methodSlot = 'run';
@@ -111,6 +112,7 @@ set_error_handler(static fn (int $level, string $message): bool =>
 $cases = [
     'inspect.function' => [static fn () => $inspectDi($function), static fn () => CallableInspector::tryInspect($function)],
     'inspect.method_pair' => [static fn () => $inspectDi($pair), static fn () => CallableInspector::tryInspect($pair)],
+    'inspect.reversed_pair' => [static fn () => $inspectDi($reversed), static fn () => CallableInspector::tryInspect($reversed)],
     'inspect.referenced_pair' => [static fn () => $inspectDi($referenced), static fn () => CallableInspector::tryInspect($referenced)],
     'inspect.closure' => [static fn () => $inspectDi($closure), static fn () => CallableInspector::tryInspect($closure)],
     'inspect.invokable' => [static fn () => $inspectDi($subject), static fn () => CallableInspector::tryInspect($subject)],
@@ -121,7 +123,10 @@ $cases = [
     'capture.qualified_raw_di' => [static fn () => try_capture_qualified_callable($qualified, true), static fn () => CallableInspector::tryCapture($qualified)],
     'capture.qualified_detached' => [static fn () => try_capture_qualified_callable($detach($qualified), true), static fn () => CallableInspector::tryCapture($qualified)],
     'capture.ordinary_detached' => [static fn () => Closure::fromCallable($detach($pair)), static fn () => CallableInspector::tryCapture($pair)],
+    'capture.referenced_detached' => [static fn () => Closure::fromCallable($detach($referenced)), static fn () => CallableInspector::tryCapture($referenced)],
+    'capture.closure' => [static fn () => $closure, static fn () => CallableInspector::tryCapture($closure)],
     'inspect.method_pair_strict' => [static fn () => $inspectDi($pair), static fn () => CallableInspector::tryInspect($pair, allowDeprecatedForms: false)],
+    'inspect.reversed_pair_strict' => [static fn () => $inspectDi($reversed), static fn () => CallableInspector::tryInspect($reversed, allowDeprecatedForms: false)],
     'reflect.fresh.function' => [static fn () => $reflectDi($function), static fn () => Reflection::tryCallable($function, cached: false)],
     'reflect.fresh.static_string' => [static fn () => $reflectDi($static), static fn () => Reflection::tryCallable($static, cached: false)],
     'reflect.fresh.method_pair' => [static fn () => $reflectDi($pair), static fn () => Reflection::tryCallable($pair, cached: false)],
