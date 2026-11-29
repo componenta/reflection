@@ -479,3 +479,61 @@ test('closure classification tolerates unset native method metadata including ca
         ->and(Reflection::callable([Handler::class, 'run']))->toBe($ordinary)
         ->and($ordinary->getName())->toBe('run');
 });
+
+
+test('ordered and reversed pair selection preserves reference detachment in both inspection modes', function (): void {
+    foreach ([true, false] as $allowDeprecated) {
+        foreach ([true, false] as $ordered) {
+            foreach (['inspect', 'capture'] as $operation) {
+                $alias = __NAMESPACE__ . '\\FastPair_' . bin2hex(random_bytes(6));
+                $owner = $alias;
+                $method = 'run';
+                $pair = $ordered ? [&$owner, &$method] : [1 => &$method, 0 => &$owner];
+                $loader = static function (string $class) use ($alias, &$owner, &$method): void {
+                    if ($class === $alias) {
+                        class_alias(Handler::class, $alias);
+                        $owner = \stdClass::class;
+                        $method = 'missing';
+                    }
+                };
+                spl_autoload_register($loader);
+                try {
+                    $selected = $operation === 'inspect'
+                        ? CallableInspector::tryInspect($pair, allowDeprecatedForms: $allowDeprecated)
+                        : CallableInspector::tryCapture($pair, allowDeprecatedForms: $allowDeprecated);
+                    if ($operation === 'inspect') {
+                        expect($selected)->toBe($ordered ? [$alias, 'run'] : [1 => 'run', 0 => $alias]);
+                    }
+                    $value = 1;
+                    expect($selected($value))->toBe(2)
+                        ->and($value)->toBe(2)
+                        ->and($pair[0])->toBe(\stdClass::class)
+                        ->and($pair[1])->toBe('missing');
+                } finally {
+                    spl_autoload_unregister($loader);
+                }
+            }
+        }
+    }
+});
+
+test('ordered malformed pairs do not trigger autoload or become callable', function (): void {
+    $missing = __NAMESPACE__ . '\\MalformedFastPair';
+    $loader = static function (string $class) use ($missing): void {
+        if ($class === $missing) {
+            throw new \LogicException('Malformed ordered pair attempted to autoload.');
+        }
+    };
+    spl_autoload_register($loader);
+    try {
+        foreach ([[$missing, null], [null, 'run'], [$missing, false], [$missing, new \stdClass()], [$missing, 'run', 1]] as $pair) {
+            foreach ([true, false] as $allowDeprecated) {
+                expect(CallableInspector::tryInspect($pair, allowDeprecatedForms: $allowDeprecated))->toBeNull()
+                    ->and(CallableInspector::tryCapture($pair, allowDeprecatedForms: $allowDeprecated))->toBeNull()
+                    ->and(CallableInspector::isCallable($pair, allowDeprecatedForms: $allowDeprecated))->toBeFalse();
+            }
+        }
+    } finally {
+        spl_autoload_unregister($loader);
+    }
+});

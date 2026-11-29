@@ -35,7 +35,7 @@ function callable_method_pair(array $value, bool $allowDeprecatedForms): ?array
 
     // Native inspection/capture validates the slot types. Do not repeat
     // those checks on the normal path.
-    return array_key_first($value) === 0 ? [$value[0], $value[1]] : [1 => $value[1], 0 => $value[0]];
+    return array_is_list($value) ? [$value[0], $value[1]] : [1 => $value[1], 0 => $value[0]];
 }
 
 /** @internal */
@@ -67,9 +67,15 @@ function inspect_callable(
         return $value;
     }
     if (is_array($value)) {
-        $value = callable_method_pair($value, $allowDeprecatedForms);
-        if ($value === null) {
-            return null;
+        // The common, ordered pair needs no general key-order reconstruction.
+        // Copy both values, even when the original slots are references.
+        if ($allowDeprecatedForms && array_is_list($value) && count($value) === 2) {
+            $value = [$value[0], $value[1]];
+        } else {
+            $value = callable_method_pair($value, $allowDeprecatedForms);
+            if ($value === null) {
+                return null;
+            }
         }
     } elseif (!$allowDeprecatedForms && is_string($value) && has_relative_callable_owner($value)) {
         return null;
@@ -111,9 +117,15 @@ function capture_callable(
         return $value;
     }
     if (is_array($value)) {
-        $value = callable_method_pair($value, $allowDeprecatedForms);
-        if ($value === null) {
-            return null;
+        // The common, ordered pair needs no general key-order reconstruction.
+        // Copy both values, even when the original slots are references.
+        if ($allowDeprecatedForms && array_is_list($value) && count($value) === 2) {
+            $value = [$value[0], $value[1]];
+        } else {
+            $value = callable_method_pair($value, $allowDeprecatedForms);
+            if ($value === null) {
+                return null;
+            }
         }
     } elseif (!is_string($value) && !is_object($value)) {
         return null;

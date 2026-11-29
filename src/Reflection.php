@@ -171,21 +171,18 @@ final class Reflection
 
         if (is_array($callable)) {
             [$owner, $method] = $callable;
-            if ($owner instanceof Closure && strcasecmp((string) $method, '__invoke') === 0) {
+            $staticOwner = is_string($owner);
+            if (!$staticOwner && $owner instanceof Closure && strcasecmp((string) $method, '__invoke') === 0) {
                 return self::closure($owner, $cached);
             }
             if (str_contains((string) $method, '::')) {
-                return self::qualifiedMethod($callable, is_string($owner), $cached);
+                return self::qualifiedMethod($callable, $staticOwner, $cached);
             }
-            if (is_object($owner)) {
-                $class = $owner::class;
-            } elseif (is_string($owner)) {
-                $class = $owner;
-            } else {
+            if (!$staticOwner && !is_object($owner)) {
                 throw new \LogicException('Callable method owner must be an object or class name.');
             }
 
-            return self::method($class, (string) $method, $cached, staticOwner: is_string($owner));
+            return self::method($staticOwner ? $owner : $owner::class, (string) $method, $cached, $staticOwner);
         }
 
         if (!is_object($callable)) {

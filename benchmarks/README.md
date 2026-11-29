@@ -50,3 +50,8 @@ only its own fixed, numbered declarations; it does not evaluate user input.
 The memory run also reports the number of cached metadata queries and repeats
 missing-class lookup without registered autoloaders, isolating the negative
 lookup cache of Composer from this library's own caches.
+
+The callable benchmark distinguishes raw DI predicates/capture (which do not
+own the array slots) from DI with its actual detachment step. Strict-mode
+inspection has additional rejection guarantees. These rows must not be
+interpreted as equivalent cost when the baseline lacks those guarantees.
