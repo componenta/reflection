@@ -88,20 +88,25 @@ test('type membership preserves DNF deduplication order and full relative scope 
 
 class RelativeReturnParent {}
 
-final class RelativeReturnChild extends RelativeReturnParent
+trait UnresolvedRelativeTypes
 {
     public function parentValue(parent $value): void {}
     public function selfValue(self $value): void {}
     public function lateValue(): static { return $this; }
 }
 
+final class RelativeReturnChild extends RelativeReturnParent
+{
+    use UnresolvedRelativeTypes;
+}
+
 test('relative type operations accept a valid class name as the declaring scope', function (): void {
     $scope = RelativeReturnChild::class;
     $child = new RelativeReturnChild();
     $parent = new RelativeReturnParent();
-    $self = (new ReflectionMethod($scope, 'selfValue'))->getParameters()[0]->getType();
-    $parentType = (new ReflectionMethod($scope, 'parentValue'))->getParameters()[0]->getType();
-    $static = (new ReflectionMethod($scope, 'lateValue'))->getReturnType();
+    $self = (new ReflectionMethod(UnresolvedRelativeTypes::class, 'selfValue'))->getParameters()[0]->getType();
+    $parentType = (new ReflectionMethod(UnresolvedRelativeTypes::class, 'parentValue'))->getParameters()[0]->getType();
+    $static = (new ReflectionMethod(UnresolvedRelativeTypes::class, 'lateValue'))->getReturnType();
 
     foreach ([[$self, $child, $scope], [$parentType, $parent, RelativeReturnParent::class], [$static, $child, $scope]] as [$type, $value, $name]) {
         expect(ReflectionType::getTypeNames($type, $scope))->toBe([$name])
@@ -114,9 +119,9 @@ test('relative type operations accept a valid class name as the declaring scope'
 });
 
 test('relative name inspection retains unresolved names while value matching requires a scope', function (): void {
-    $self = (new ReflectionMethod(RelativeReturnChild::class, 'selfValue'))->getParameters()[0]->getType();
-    $parent = (new ReflectionMethod(RelativeReturnChild::class, 'parentValue'))->getParameters()[0]->getType();
-    $static = (new ReflectionMethod(RelativeReturnChild::class, 'lateValue'))->getReturnType();
+    $self = (new ReflectionMethod(UnresolvedRelativeTypes::class, 'selfValue'))->getParameters()[0]->getType();
+    $parent = (new ReflectionMethod(UnresolvedRelativeTypes::class, 'parentValue'))->getParameters()[0]->getType();
+    $static = (new ReflectionMethod(UnresolvedRelativeTypes::class, 'lateValue'))->getReturnType();
 
     foreach ([[$self, 'self'], [$parent, 'parent'], [$static, 'static']] as [$type, $name]) {
         expect(ReflectionType::getTypeNames($type))->toBe([$name])
@@ -131,7 +136,7 @@ test('relative name inspection retains unresolved names while value matching req
 });
 
 test('parent type rejects a scope without a parent instead of returning an unrelated class', function (): void {
-    $type = (new ReflectionMethod(RelativeReturnChild::class, 'parentValue'))->getParameters()[0]->getType();
+    $type = (new ReflectionMethod(UnresolvedRelativeTypes::class, 'parentValue'))->getParameters()[0]->getType();
 
     expect(fn () => ReflectionType::getTypeNames($type, RelativeReturnParent::class))
         ->toThrow(InvalidArgumentException::class, 'has no parent class')
