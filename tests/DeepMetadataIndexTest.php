@@ -73,6 +73,17 @@ test('indexed deep metadata preserves native filtering order and independent ins
         ->and(Flag::$constructed)->toBe(1);
     $alias = __NAMESPACE__ . '\\FlagAlias';
     class_alias(Flag::class, $alias);
+    $expectedFlags = [
+        Subject::class => [[Flag::class, 'class-1'], [Flag::class, 'class-2']],
+        Subject::class . '::run()' => [[Flag::class, 'method']],
+        Subject::class . '::inherited()' => [[Flag::class, 'parent']],
+        Subject::class . '::$value' => [[Flag::class, 'property']],
+        Subject::class . '::$hook::get()' => [[Flag::class, 'get']],
+        Subject::class . '::VALUE' => [[Flag::class, 'constant']],
+    ];
+    foreach ([$cached, $native] as $reflector) {
+        expect(shape(Reflection::getDeepMetadata($reflector, Flag::class)))->toEqual($expectedFlags);
+    }
     foreach ([null, Flag::class, strtolower(Flag::class), Other::class, $alias, '\\' . Flag::class, ''] as $name) {
         expect(shape(Reflection::getDeepMetadata($cached, $name)))
             ->toBe(shape(Reflection::getDeepMetadata($native, $name)));
@@ -253,9 +264,19 @@ test('indexed attributes recreate object arguments just like native reflection',
     $second = Reflection::getDeepMetadata($cached, ObjectArgument::class);
     $nativeResult = Reflection::getDeepMetadata($native, ObjectArgument::class);
 
-    foreach ($second as $path => $attributes) {
-        expect($attributes[0])->not->toBe($first[$path][0])
-            ->and($attributes[0]->value)->not->toBe($first[$path][0]->value)
-            ->and($attributes[0]->value->state)->toBe($nativeResult[$path][0]->value->state);
+    $paths = [ObjectArgumentSubject::class, ObjectArgumentSubject::class . '::handle()'];
+    expect(array_keys($first))->toBe($paths)
+        ->and(array_keys($second))->toBe($paths)
+        ->and(array_keys($nativeResult))->toBe($paths);
+
+    foreach ($paths as $path) {
+        expect($first[$path])->toHaveCount(1)
+            ->and($second[$path])->toHaveCount(1)
+            ->and($nativeResult[$path])->toHaveCount(1)
+            ->and($second[$path][0])->not->toBe($first[$path][0])
+            ->and($second[$path][0]->value)->not->toBe($first[$path][0]->value)
+            ->and($second[$path][0]->value->state)->toBe(0)
+            ->and($nativeResult[$path][0]->value->state)->toBe(0);
     }
+    expect($first[ObjectArgumentSubject::class][0]->value->state)->toBe(9);
 });
