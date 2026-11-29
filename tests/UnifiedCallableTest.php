@@ -630,3 +630,42 @@ test('native inspection and capture preserve application exceptions raised by di
         restore_error_handler();
     }
 });
+
+final class InternalMethodChild extends \ArrayObject {}
+
+test('closure and magic classification distinguish callable declarations from captured invocation routes', function (): void {
+    $closure = static fn (int $value): int => $value;
+    $builtinClosure = strlen(...);
+    $internal = new InternalMethodChild();
+    $internalMethod = $internal->count(...);
+    $magic = Closure::fromCallable([Handler::class, 'hidden']);
+
+    // The hidden method is a real userland declaration, but PHP selects the
+    // magic trampoline because the method is inaccessible to the caller.
+    $cases = [
+        'builtin function' => [new ReflectionFunction('strlen'), false, false],
+        'cached builtin function' => [Reflection::callable('strlen'), false, false],
+        'derived builtin function' => [new SpoofedFunctionReflection('strlen'), false, false],
+        'builtin closure' => [new ReflectionFunction($builtinClosure), false, true],
+        'derived builtin closure' => [new SpoofedFunctionReflection($builtinClosure), false, true],
+        'user closure' => [new ReflectionFunction($closure), false, true],
+        'cached user closure' => [Reflection::callable($closure), false, true],
+        'internal method closure' => [new ReflectionFunction($internalMethod), false, true],
+        'derived internal method closure' => [new SpoofedFunctionReflection($internalMethod), false, true],
+        'inaccessible method magic closure' => [new ReflectionFunction($magic), true, true],
+        'derived inaccessible method magic closure' => [new SpoofedFunctionReflection($magic), true, true],
+        'native declared method' => [new ReflectionMethod(Handler::class, 'run'), false, false],
+        'cached declared method' => [Reflection::callable([Handler::class, 'run']), false, false],
+        'invokable object declaration' => [new ReflectionMethod(Handler::class, '__invoke'), false, false],
+        'derived invokable object declaration' => [new SpoofedMethodReflection(Handler::class, '__invoke'), false, false],
+        'closure invocation method' => [new ReflectionMethod($closure, '__invoke'), false, true],
+        'derived closure invocation method' => [new SpoofedMethodReflection($closure, '__invoke'), false, true],
+    ];
+
+    foreach ($cases as $label => [$reflector, $magicExpected, $closureExpected]) {
+        expect(CallableInspector::isMagicClosure($reflector))->toBe($magicExpected, $label)
+            ->and(CallableInspector::isClosureDeclaration($reflector))->toBe($closureExpected, $label);
+    }
+    expect($magic())->toBe('hidden');
+});
+
