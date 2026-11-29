@@ -113,7 +113,9 @@ final class CallableInspector
         if ($type === ReflectionFunction::class || $type === Internal\CachedFunctionReflection::class) {
             return $reflection->isClosure();
         }
-        if ($type === ReflectionMethod::class || $type === Internal\CachedMethodReflection::class) {
+        if ($reflection instanceof ReflectionMethod
+            && ($type === ReflectionMethod::class || $type === Internal\CachedMethodReflection::class)
+        ) {
             return $reflection->isClosure()
                 || (($reflection->class ?? $reflection->getDeclaringClass()->getName()) === Closure::class
                     && strcasecmp($reflection->name ?? $reflection->getName(), '__invoke') === 0);
