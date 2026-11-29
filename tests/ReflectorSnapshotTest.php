@@ -270,3 +270,83 @@ test('native lookup optimization never selects an overridden method or property 
         ->and(ReflectorSnapshot::sameDeclaration($child, $copy))->toBeFalse()
         ->and($copy->invoke(new SnapshotHookChild()))->toBe('trait');
 });
+
+#[\Attribute(\Attribute::TARGET_PARAMETER)]
+final class WideParameterMarker {}
+
+function wideFunction(
+    int $first,
+    string $second,
+    ?object $third,
+    #[WideParameterMarker] int &$fourth,
+    object $fifth = new \stdClass(),
+    string ...$rest,
+): void {}
+
+trait WideSnapshotTrait
+{
+    public static function wide(
+        int $first,
+        string $second,
+        ?object $third,
+        #[WideParameterMarker] int &$fourth,
+        object $fifth = new \stdClass(),
+        string ...$rest,
+    ): string {
+        return static::class;
+    }
+}
+
+class WideSnapshotParent
+{
+    use WideSnapshotTrait { wide as private alternate; }
+}
+
+final class WideSnapshotChild extends WideSnapshotParent {}
+
+test('wide named parameter snapshots preserve native metadata and declaration scope', function (): void {
+    $anonymous = new class {
+        use WideSnapshotTrait;
+    };
+    $functions = [
+        new ReflectionFunction(__NAMESPACE__ . '\\wideFunction'),
+        new ReflectionMethod(WideSnapshotChild::class, 'wide'),
+        new ReflectionMethod(WideSnapshotParent::class, 'alternate'),
+        new ReflectionMethod(WideSnapshotTrait::class, 'wide'),
+        new ReflectionMethod($anonymous, 'wide'),
+    ];
+    foreach ($functions as $function) {
+        foreach ($function->getParameters() as $source) {
+            $declaration = $source->getDeclaringFunction();
+            $expected = $declaration->getParameters()[$source->getPosition()];
+            $copy = ReflectorSnapshot::parameterDeclaration($source);
+            expect($copy)->not->toBe($source)
+                ->and(ReflectorSnapshot::sameDeclaration($source, $copy))->toBeTrue()
+                ->and((string) $copy)->toBe((string) $expected)
+                ->and((string) $copy->getDeclaringFunction())->toBe((string) $declaration)
+                ->and($copy->getAttributes(WideParameterMarker::class) !== [])->toBe($expected->getAttributes(WideParameterMarker::class) !== []);
+            if ($copy->isDefaultValueAvailable()) {
+                expect($copy->getDefaultValue())->toEqual($expected->getDefaultValue())
+                    ->and($copy->getDefaultValue())->not->toBe($copy->getDefaultValue());
+            }
+        }
+    }
+
+    $parameter = new DerivedParameter([WideSnapshotParent::class, 'wide'], 3);
+    expect(ReflectorSnapshot::parameterDeclaration($parameter)->getPosition())->toBe(3);
+});
+
+test('wide captured closures retain their receiver and called class', function (): void {
+    $closure = WideSnapshotChild::wide(...);
+    $source = new ReflectionFunction($closure)->getParameters()[3];
+    $copy = ReflectorSnapshot::parameterDeclaration($source);
+    expect($copy->isPassedByReference())->toBeTrue()
+        ->and($copy->getDeclaringFunction()->getClosureCalledClass()?->getName())->toBe(WideSnapshotChild::class)
+        ->and($copy->getAttributes(WideParameterMarker::class))->toHaveCount(1);
+
+    $receiver = new class {
+        public function run($a, $b, $c, $d, $e, $f): object { return $this; }
+    };
+    $source = new ReflectionFunction($receiver->run(...))->getParameters()[5];
+    expect(ReflectorSnapshot::parameterDeclaration($source)->getDeclaringFunction()->getClosureThis())->toBe($receiver);
+});

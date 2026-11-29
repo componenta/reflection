@@ -21,6 +21,7 @@ class ParentTarget
 {
     public string $property = 'value';
     public static function handle(int &$number): int { return ++$number; }
+    public static function wide(int $a, int $b, int $c, int $d, int $e, int $f, int $g, int $h, int $i, int $j, int $k, int $l, int $m, int $n, int $o, int $p): int { return $a; }
 }
 final class Target extends ParentTarget
 {
@@ -45,6 +46,7 @@ $property = new ReflectionProperty(Target::class, 'property');
 $propertyCopy = new ReflectionProperty(ParentTarget::class, 'property');
 $parameter = $method->getParameters()[0];
 $parameterCopy = $methodCopy->getParameters()[0];
+$wideParameters = new ReflectionMethod(Target::class, 'wide')->getParameters();
 $closureReflection = new ReflectionFunction($closure);
 $magicReflection = new ReflectionFunction($magic);
 $closureMethod = new ReflectionMethod($closure, '__invoke');
@@ -83,6 +85,8 @@ $cases = [
     'snapshot.method' => static fn () => ReflectorSnapshot::methodDeclaration($method),
     'snapshot.property' => static fn () => ReflectorSnapshot::propertyDeclaration($property),
     'snapshot.parameter' => static fn () => ReflectorSnapshot::parameterDeclaration($parameter),
+    'snapshot.wide_parameter' => static fn () => ReflectorSnapshot::parameterDeclaration($wideParameters[7]),
+    'snapshot.wide_all' => static fn () => array_map(ReflectorSnapshot::parameterDeclaration(...), $wideParameters),
 ];
 
 $results = [];
