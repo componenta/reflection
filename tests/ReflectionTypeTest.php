@@ -371,3 +371,108 @@ test('local integer union candidate does not skip ambiguity or lose exact decima
         ->and(ReflectionType::coerce($withNull, null))->toBeNull()
         ->and(ReflectionType::coerce($unique, ['value']))->toBe(['value']);
 });
+
+test('mixed coercion accepts all values without conversion or loss of identity', function (): void {
+    $type = parameterType(static fn (mixed $value) => null);
+    $resource = fopen('php://memory', 'r');
+    if ($resource === false) {
+        throw new \LogicException('Cannot open the resource fixture.');
+    }
+    try {
+        foreach ([null, 0, 1.25, false, '', ['value' => 7], new \stdClass(), $resource, static fn () => 1] as $value) {
+            expect(ReflectionType::match($type, $value, strict: true))->toBeTrue()
+                ->and(ReflectionType::canCoerce($type, $value))->toBeTrue()
+                ->and(ReflectionType::coerce($type, $value))->toBe($value);
+        }
+    } finally {
+        fclose($resource);
+    }
+});
+
+test('float coercion distinguishes numeric and nonnumeric values', function (mixed $value, ?float $expected): void {
+    $type = parameterType(static fn (float $value) => null);
+    if ($expected === null) {
+        expect(ReflectionType::canCoerce($type, $value))->toBeFalse()
+            ->and(fn () => ReflectionType::coerce($type, $value))->toThrow(InvalidArgumentException::class);
+        return;
+    }
+
+    expect(ReflectionType::canCoerce($type, $value))->toBeTrue()
+        ->and(ReflectionType::coerce($type, $value))->toBe($expected);
+})->with([
+    'integer' => [42, 42.0],
+    'float' => [1.25, 1.25],
+    'true' => [true, 1.0],
+    'false' => [false, 0.0],
+    'scientific string' => ['1.25e2', 125.0],
+    'nonnumeric string' => ['not numeric', null],
+    'empty string' => ['', null],
+    'array' => [[1], null],
+    'object' => [new \stdClass(), null],
+    'null' => [null, null],
+]);
+
+test('string eligibility rejects plain objects and never evaluates a stringable object until conversion', function (): void {
+    $type = parameterType(static fn (string $value) => null);
+    $value = new class implements Stringable {
+        public int $calls = 0;
+        public function __toString(): string
+        {
+            ++$this->calls;
+            return 'converted';
+        }
+    };
+
+    expect(ReflectionType::canCoerce($type, new \stdClass()))->toBeFalse()
+        ->and(fn () => ReflectionType::coerce($type, new \stdClass()))->toThrow(InvalidArgumentException::class)
+        ->and(ReflectionType::canCoerce($type, $value))->toBeTrue()
+        ->and($value->calls)->toBe(0)
+        ->and(ReflectionType::coerce($type, $value))->toBe('converted')
+        ->and($value->calls)->toBe(1);
+});
+
+test('intersection coercion requires every member and preserves a matching object', function (): void {
+    $type = parameterType(static fn (FirstType&SecondType $value) => null);
+    $both = new BothTypes();
+    $only = new FirstOnly();
+
+    expect(ReflectionType::canCoerce($type, $both))->toBeTrue()
+        ->and(ReflectionType::coerce($type, $both))->toBe($both)
+        ->and(ReflectionType::canCoerce($type, $only))->toBeFalse()
+        ->and(fn () => ReflectionType::coerce($type, $only))->toThrow(InvalidArgumentException::class);
+});
+
+test('named class coercion preserves identity and rejects nonobjects', function (): void {
+    $type = parameterType(static fn (\stdClass $value) => null);
+    $value = new \stdClass();
+
+    expect(ReflectionType::canCoerce($type, $value))->toBeTrue()
+        ->and(ReflectionType::coerce($type, $value))->toBe($value)
+        ->and(ReflectionType::canCoerce($type, []))->toBeFalse()
+        ->and(fn () => ReflectionType::coerce($type, []))->toThrow(InvalidArgumentException::class);
+});
+
+test('void and never return types do not accept or coerce values', function (): void {
+    $void = new ReflectionFunction(static function (): void {})->getReturnType();
+    $never = new ReflectionFunction(static function (): never { throw new \LogicException('not invoked'); })->getReturnType();
+
+    foreach ([$void, $never] as $type) {
+        foreach ([null, false, 1, new \stdClass()] as $value) {
+            expect(ReflectionType::match($type, $value, strict: true))->toBeFalse()
+                ->and(ReflectionType::canCoerce($type, $value))->toBeFalse()
+                ->and(fn () => ReflectionType::coerce($type, $value))->toThrow(InvalidArgumentException::class);
+        }
+    }
+});
+
+test('union coercion continues after a noncoercible candidate and rejects multiple possible conversions', function (): void {
+    $type = parameterType(static fn (int|float|array $value) => null);
+
+    expect(ReflectionType::canCoerce($type, '1e30'))->toBeTrue()
+        ->and(ReflectionType::coerce($type, '1e30'))->toBe(1.0e30)
+        ->and(ReflectionType::canCoerce($type, 'not numeric'))->toBeFalse()
+        ->and(fn () => ReflectionType::coerce($type, 'not numeric'))->toThrow(InvalidArgumentException::class)
+        ->and(ReflectionType::canCoerce($type, '42'))->toBeFalse()
+        ->and(fn () => ReflectionType::coerce($type, '42'))->toThrow(InvalidArgumentException::class, 'ambiguous coercion');
+});
+
