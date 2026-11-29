@@ -517,24 +517,31 @@ test('ordered and reversed pair selection preserves reference detachment in both
     }
 });
 
-test('ordered malformed pairs do not trigger autoload or become callable', function (): void {
+test('malformed callable pairs do not trigger autoload, diagnostics or become callable', function (): void {
     $missing = __NAMESPACE__ . '\\MalformedFastPair';
     $loader = static function (string $class) use ($missing): void {
         if ($class === $missing) {
             throw new \LogicException('Malformed ordered pair attempted to autoload.');
         }
     };
+    $diagnostics = [];
+    set_error_handler(static function (int $level, string $message) use (&$diagnostics): bool {
+        $diagnostics[] = [$level, $message];
+        return true;
+    });
     spl_autoload_register($loader);
     try {
-        foreach ([[$missing, null], [null, 'run'], [$missing, false], [$missing, new \stdClass()], [$missing, 'run', 1]] as $pair) {
+        foreach ([[$missing, null], [null, 'run'], [$missing, false], [$missing, new \stdClass()], [$missing, 'run', 1], [1 => 'run', 2 => $missing], [1 => null, 0 => $missing], [0 => $missing, 2 => 'run']] as $pair) {
             foreach ([true, false] as $allowDeprecated) {
                 expect(CallableInspector::tryInspect($pair, allowDeprecatedForms: $allowDeprecated))->toBeNull()
                     ->and(CallableInspector::tryCapture($pair, allowDeprecatedForms: $allowDeprecated))->toBeNull()
                     ->and(CallableInspector::isCallable($pair, allowDeprecatedForms: $allowDeprecated))->toBeFalse();
             }
         }
+        expect($diagnostics)->toBe([]);
     } finally {
         spl_autoload_unregister($loader);
+        restore_error_handler();
     }
 });
 

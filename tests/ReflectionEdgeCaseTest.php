@@ -496,9 +496,9 @@ test('magic-dispatch callables have no concrete method reflection', function ():
         ->and(is_callable($staticCallable))->toBeTrue();
 
     expect(fn () => Reflection::callable($instanceCallable))
-        ->toThrow(InvalidArgumentException::class, 'magic dispatch');
-    expect(fn () => Reflection::callable($staticCallable))
-        ->toThrow(InvalidArgumentException::class, 'magic dispatch');
+        ->toThrow(InvalidArgumentException::class, 'Callable ' . EdgeMagicCallable::class . '::missing is resolved through magic dispatch')
+        ->and(fn () => Reflection::callable($staticCallable))
+        ->toThrow(InvalidArgumentException::class, 'Callable ' . EdgeMagicCallable::class . '::missing is resolved through magic dispatch');
 
     expect(Reflection::reflect($instanceCallable))->toBeNull()
         ->and(Reflection::reflect($staticCallable))->toBeNull();
