@@ -50,7 +50,7 @@ final class ReflectorSnapshot
     ): ?ReflectionMethod {
         [$owner, $name] = self::member($source);
         if ($source::class === ReflectionMethod::class
-            ? ($source->isClosure() || ($owner->getName() === Closure::class && strcasecmp($name, '__invoke') === 0))
+            ? ($source->isClosure() || ($owner === Closure::class && strcasecmp($name, '__invoke') === 0))
             : self::isInstanceSpecificMethod($source, $owner, $name)
         ) {
             return null;
@@ -58,20 +58,23 @@ final class ReflectorSnapshot
 
         if (str_starts_with($name, '$')) {
             [$property, $hook] = explode('::', substr($name, 1), 2);
-            return $owner->getProperty($property)->getHook(PropertyHookType::from($hook));
+            return new ReflectionProperty($owner, $property)->getHook(PropertyHookType::from($hook));
         }
 
         if ($lookupClass !== null) {
-            $lookup = self::classDeclaration($lookupClass);
+            // Native ReflectionClass lookup cannot execute overridden readers.
+            $lookup = $lookupClass::class === ReflectionClass::class
+                ? $lookupClass
+                : self::classDeclaration($lookupClass);
             if ($lookup->hasMethod($name)) {
                 $method = $lookup->getMethod($name);
-                if ($method->getDeclaringClass()->getName() === $owner->getName()) {
+                if (($method->class ?? $method->getDeclaringClass()->getName()) === $owner) {
                     return $method;
                 }
             }
         }
 
-        return $owner->getMethod($name);
+        return new ReflectionMethod($owner, $name);
     }
 
     /** Reconstruct a declared property, or null for a dynamic property. */
@@ -82,7 +85,7 @@ final class ReflectorSnapshot
         }
 
         [$owner, $name] = self::member($source);
-        return $owner->getProperty($name);
+        return new ReflectionProperty($owner, $name);
     }
 
     /**
@@ -132,7 +135,7 @@ final class ReflectorSnapshot
             [$right, $rightName] = self::member($second);
             return !self::isInstanceSpecificMethod($first, $left, $leftName)
                 && !self::isInstanceSpecificMethod($second, $right, $rightName)
-                && $leftName === $rightName && $left->getName() === $right->getName();
+                && $leftName === $rightName && $left === $right;
         }
 
         if ($first instanceof ReflectionProperty && $second instanceof ReflectionProperty
@@ -145,7 +148,7 @@ final class ReflectorSnapshot
             }
             [$left, $leftName] = self::member($first);
             [$right, $rightName] = self::member($second);
-            return $leftName === $rightName && $left->getName() === $right->getName();
+            return $leftName === $rightName && $left === $right;
         }
 
         return false;
@@ -164,10 +167,10 @@ final class ReflectorSnapshot
             && !$first->isClosure() && !$second->isClosure();
     }
 
-    /** @param ReflectionClass<object> $owner */
-    private static function isInstanceSpecificMethod(ReflectionMethod $method, ReflectionClass $owner, string $name): bool
+    /** @param class-string $owner */
+    private static function isInstanceSpecificMethod(ReflectionMethod $method, string $owner, string $name): bool
     {
-        if ($owner->getName() === Closure::class && strcasecmp($name, '__invoke') === 0) {
+        if ($owner === Closure::class && strcasecmp($name, '__invoke') === 0) {
             return true;
         }
 
@@ -205,19 +208,22 @@ final class ReflectorSnapshot
         return [$function, $position];
     }
 
-    /** @return array{ReflectionClass<object>, string} */
+    /** @return array{class-string, string} */
     private static function member(ReflectionMethod|ReflectionProperty $source): array
     {
         $base = $source instanceof ReflectionMethod ? ReflectionMethod::class : ReflectionProperty::class;
         if ($source::class === $base) {
-            return [$source->getDeclaringClass(), $source->getName()];
+            return [
+                $source->class ?? $source->getDeclaringClass()->getName(),
+                $source->name ?? $source->getName(),
+            ];
         }
 
         /** @var ReflectionClass<object> $owner */
         $owner = NativeReflector::read($source, $base, 'getDeclaringClass');
         /** @var string $name */
         $name = NativeReflector::read($source, $base, 'getName');
-        return [$owner, $name];
+        return [$owner->getName(), $name];
     }
 
     private static function isDeclaredProperty(ReflectionProperty $source): bool

@@ -216,3 +216,57 @@ test('unset closure invocation metadata does not manufacture a reconstructable d
     expect(ReflectorSnapshot::methodDeclaration($source))->toBeNull()
         ->and(ReflectorSnapshot::sameDeclaration($source, new ReflectionMethod($closure, '__invoke')))->toBeFalse();
 });
+
+
+trait SnapshotHookTrait
+{
+    public string $traitProperty = 'trait';
+    public string $virtual { get => $this->traitProperty; }
+    private function privateMethod(): string { return 'private'; }
+}
+
+class SnapshotHookParent
+{
+    use SnapshotHookTrait;
+}
+
+final class SnapshotHookChild extends SnapshotHookParent
+{
+    public string $virtual { get => 'child'; }
+}
+
+test('native snapshot constructors preserve anonymous class, trait and inherited declarations', function (): void {
+    $anonymous = new class extends SnapshotHookParent {
+        public function own(): string { return 'anonymous'; }
+    };
+    $class = new ReflectionClass($anonymous);
+    $method = $class->getMethod('own');
+    $property = $class->getProperty('traitProperty');
+    $private = new ReflectionMethod(SnapshotHookParent::class, 'privateMethod');
+    $hook = new ReflectionProperty(SnapshotHookChild::class, 'virtual')->getHook(PropertyHookType::Get);
+
+    foreach ([$method, $private, $hook] as $original) {
+        $copy = ReflectorSnapshot::methodDeclaration($original);
+        expect($copy)->not->toBe($original)
+            ->and(ReflectorSnapshot::sameDeclaration($original, $copy))->toBeTrue()
+            ->and($copy->getDeclaringClass()->getName())->toBe($original->getDeclaringClass()->getName())
+            ->and((string) $copy)->toBe((string) $original);
+    }
+
+    $copy = ReflectorSnapshot::propertyDeclaration($property);
+    expect($copy)->not->toBe($property)
+        ->and(ReflectorSnapshot::sameDeclaration($property, $copy))->toBeTrue()
+        ->and($copy->getDeclaringClass()->getName())->toBe(SnapshotHookParent::class)
+        ->and($copy->getValue($anonymous))->toBe('trait');
+});
+
+test('native lookup optimization never selects an overridden method or property hook', function (): void {
+    $parent = new ReflectionProperty(SnapshotHookParent::class, 'virtual')->getHook(PropertyHookType::Get);
+    $child = new ReflectionProperty(SnapshotHookChild::class, 'virtual')->getHook(PropertyHookType::Get);
+    $lookup = new ReflectionClass(SnapshotHookChild::class);
+
+    $copy = ReflectorSnapshot::methodDeclaration($parent, $lookup);
+    expect(ReflectorSnapshot::sameDeclaration($parent, $copy))->toBeTrue()
+        ->and(ReflectorSnapshot::sameDeclaration($child, $copy))->toBeFalse()
+        ->and($copy->invoke(new SnapshotHookChild()))->toBe('trait');
+});
