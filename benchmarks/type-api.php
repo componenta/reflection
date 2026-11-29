@@ -75,6 +75,7 @@ $cases = [
     'type.can_coerce.callable_or_array' => [static fn () => ReflectionType::canCoerce($withCallable, $route), true],
     'type.can_coerce.dnf' => [static fn () => ReflectionType::canCoerce($dnf, $both), true],
     'type.coerce.union_unique' => [static fn () => ReflectionType::coerce($unique, '42'), 42],
+    'type.coerce.union_unique_decimal' => [static fn () => ReflectionType::coerce($unique, $numeric), 9223],
     'type.coerce.union_match' => [static fn () => ReflectionType::coerce($union, '42'), '42'],
     'type.coerce.int_decimal' => [static fn () => ReflectionType::coerce($int, $numeric), 9223],
     'type.coerce.stringable' => [static fn () => ReflectionType::coerce($string, $stringable), 'text'],

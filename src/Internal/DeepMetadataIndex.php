@@ -90,7 +90,14 @@ final class DeepMetadataIndex
             $all = [];
             $byName = [];
             foreach (self::scan($reflector, null) as [$path, $attributes]) {
-                $all[] = [$path, $attributes];
+                $entry = [$path, $attributes];
+                $all[] = $entry;
+                // A declaration with one attribute can share the same tuple
+                // in both indexes, without allocating another list or path.
+                if (count($attributes) === 1) {
+                    $byName[strtolower($attributes[0]->getName())][] = $entry;
+                    continue;
+                }
                 $groups = [];
                 foreach ($attributes as $attribute) {
                     $groups[strtolower($attribute->getName())][] = $attribute;

@@ -91,3 +91,7 @@ assert their expected result before measurement. The large fixture has
 Memory is measured with live type keys retained and again after clearing
 the caches. No attribute instances or lookup values are retained by the
 structural caches; the memory script verifies release of their weak keys.
+
+A general weak cache of composite member reflectors was evaluated and rejected:
+its cold-path cost and retained native member graph outweighed the measured
+warm-path improvement. The structural suite remains to detect regressions.

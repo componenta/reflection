@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Componenta\Reflection;
 
 use Componenta\Arrayable\Arrayable;
-use Componenta\Reflection\Internal\CompositeTypeMembers;
 use InvalidArgumentException;
 use ReflectionClass;
 use ReflectionIntersectionType;
@@ -145,7 +144,7 @@ final class ReflectionType
 
         if ($type instanceof ReflectionUnionType) {
             $hasCallable = false;
-            foreach ($unionMembers ?? CompositeTypeMembers::get($type) as $subType) {
+            foreach ($unionMembers ?? $type->getTypes() as $subType) {
                 // A matching ordinary member needs no callable lookup or autoload.
                 if ($subType instanceof ReflectionNamedType && $subType->getName() === 'callable') {
                     $hasCallable = true;
@@ -160,7 +159,7 @@ final class ReflectionType
         }
 
         if ($type instanceof ReflectionIntersectionType) {
-            foreach (CompositeTypeMembers::get($type) as $subType) {
+            foreach ($type->getTypes() as $subType) {
                 if (!self::matchType($subType, $var, $strict, $scope)) {
                     return false;
                 }
@@ -208,7 +207,7 @@ final class ReflectionType
         }
 
         if ($type instanceof ReflectionUnionType) {
-            $members = CompositeTypeMembers::get($type);
+            $members = $type->getTypes();
             if (self::matchType($type, $value, strict: true, scope: $scope, unionMembers: $members)) {
                 return true;
             }
@@ -217,7 +216,7 @@ final class ReflectionType
             // two-read behavior for caller-defined ReflectionUnionType
             // subclasses, whose overridden getter can be stateful.
             if ($type::class !== ReflectionUnionType::class) {
-                $members = CompositeTypeMembers::get($type);
+                $members = $type->getTypes();
             }
 
             $coercible = 0;
@@ -293,7 +292,7 @@ final class ReflectionType
         }
 
         if ($type instanceof ReflectionUnionType) {
-            $members = CompositeTypeMembers::get($type);
+            $members = $type->getTypes();
             $callableMember = null;
             foreach ($members as $member) {
                 if ($member instanceof ReflectionNamedType && $member->getName() === 'callable') {
@@ -311,8 +310,21 @@ final class ReflectionType
             }
 
             $candidate = null;
+            $convertedInt = null;
+            $nativeUnion = $type::class === ReflectionUnionType::class;
             foreach ($members as $subType) {
-                if ($subType === $callableMember || !self::canCoerceType($subType, $value, $scope)) {
+                if ($subType === $callableMember) {
+                    continue;
+                }
+                // The conversion is pure for a native int member. Keep the
+                // exact result locally rather than parsing a numeric string
+                // twice. Still test every candidate for ambiguity.
+                if ($nativeUnion && $subType instanceof ReflectionNamedType && $subType->getName() === 'int') {
+                    $convertedInt = is_bool($value) ? (int) $value : self::integerValue($value);
+                    if ($convertedInt === null) {
+                        continue;
+                    }
+                } elseif (!self::canCoerceType($subType, $value, $scope)) {
                     continue;
                 }
 
@@ -331,7 +343,7 @@ final class ReflectionType
                 throw self::coercionException($type, $value);
             }
 
-            return self::coerceType($candidate, $value, $scope);
+            return $convertedInt ?? self::coerceType($candidate, $value, $scope);
         }
 
         throw new InvalidArgumentException(sprintf('Unsupported type: %s', $type::class));
@@ -364,15 +376,20 @@ final class ReflectionType
             return inspect_callable($value) ?? throw self::coercionException($type, $value);
         }
 
-        if (!self::canCoerceNamedType($type, $value, $scope)) {
+        // These conversions already validate their own inputs. Only skip the
+        // redundant native eligibility check; derived getters retain their
+        // original observable read sequence.
+        $direct = $type::class === ReflectionNamedType::class
+            && ($name === 'float' || $name === 'string' || $name === 'array');
+        if (!$direct && !self::canCoerceNamedType($type, $value, $scope)) {
             throw self::coercionException($type, $value);
         }
 
         return match ($name) {
-            'float' => self::coerceToFloat($value),
-            'string' => self::coerceToString($value),
+            'float' => self::coerceToFloat($value, $direct ? $type : null),
+            'string' => self::coerceToString($value, $direct ? $type : null),
             'bool' => (bool) $value,
-            'array' => self::coerceToArray($value),
+            'array' => self::coerceToArray($value, $direct ? $type : null),
             'object' => is_object($value) ? $value : (object) $value,
             default => $value,
         };
@@ -444,7 +461,7 @@ final class ReflectionType
         return (int) ($negative ? '-' . $whole : $whole);
     }
 
-    private static function coerceToFloat(mixed $value): float
+    private static function coerceToFloat(mixed $value, ?NativeReflectionType $type = null): float
     {
         if (is_float($value)) {
             return $value;
@@ -454,26 +471,26 @@ final class ReflectionType
             return (float) $value;
         }
 
-        throw new InvalidArgumentException(sprintf(
+        throw $type !== null ? self::coercionException($type, $value) : new InvalidArgumentException(sprintf(
             'Value of type %s cannot be coerced to float.',
             get_debug_type($value),
         ));
     }
 
-    private static function coerceToString(mixed $value): string
+    private static function coerceToString(mixed $value, ?NativeReflectionType $type = null): string
     {
         if (is_scalar($value) || $value instanceof Stringable) {
             return (string) $value;
         }
 
-        throw new InvalidArgumentException(sprintf(
+        throw $type !== null ? self::coercionException($type, $value) : new InvalidArgumentException(sprintf(
             'Value of type %s cannot be coerced to string.',
             get_debug_type($value),
         ));
     }
 
     /** @return array<array-key, mixed> */
-    private static function coerceToArray(mixed $value): array
+    private static function coerceToArray(mixed $value, ?NativeReflectionType $type = null): array
     {
         if (is_array($value)) {
             return $value;
@@ -495,7 +512,7 @@ final class ReflectionType
             }
         }
 
-        throw new InvalidArgumentException(sprintf(
+        throw $type !== null ? self::coercionException($type, $value) : new InvalidArgumentException(sprintf(
             'Value of type %s cannot be coerced to array.',
             get_debug_type($value),
         ));
@@ -522,7 +539,7 @@ final class ReflectionType
         }
 
         if ($type instanceof ReflectionUnionType || $type instanceof ReflectionIntersectionType) {
-            foreach (CompositeTypeMembers::get($type) as $subType) {
+            foreach ($type->getTypes() as $subType) {
                 self::collectTypeNames($subType, $scope, $names);
             }
             return;

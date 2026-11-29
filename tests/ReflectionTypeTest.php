@@ -299,7 +299,7 @@ test('derived union readers keep their observable read sequence during coercion 
 });
 
 
-test('composite type structure cache does not hold values, types or caller scopes', function (): void {
+test('composite type operations do not retain values, types or caller scopes', function (): void {
     \Componenta\Reflection\Reflection::clearReflectors();
     $type = parameterType(static fn ((FirstType&SecondType)|ThirdType|null $value) => null);
     $weakType = \WeakReference::create($type);
@@ -322,7 +322,7 @@ test('composite type structure cache does not hold values, types or caller scope
     expect($weakType->get())->toBeNull();
 });
 
-test('native composite cache never memoizes callable availability or conversion results', function (): void {
+test('native composite checks never memoize callable availability or conversion results', function (): void {
     $type = parameterType(static fn (callable|int $value) => null);
     $alias = __NAMESPACE__ . '\\LateTypeCallable_' . bin2hex(random_bytes(4));
     $pair = [$alias, 'run'];
@@ -340,19 +340,34 @@ test('native composite cache never memoizes callable availability or conversion 
 });
 
 
-test('weak composite structure entries disappear even without an explicit cache reset', function (): void {
-    \Componenta\Reflection\Reflection::clearReflectors();
-    $cache = new \ReflectionProperty(\Componenta\Reflection\Internal\CompositeTypeMembers::class, 'cache');
-    $parameter = new \ReflectionParameter(static fn ((FirstType&SecondType)|(FirstType&ThirdType)|null $value) => null, 0);
-    $type = $parameter->getType();
-    $weak = \WeakReference::create($type);
+test('native direct scalar and array coercion preserves nullable errors and conversion semantics', function (): void {
+    $float = parameterType(static fn (?float $value) => null);
+    $string = parameterType(static fn (?string $value) => null);
+    $array = parameterType(static fn (?array $value) => null);
+    foreach ([$float, $string, $array] as $type) {
+        expect(ReflectionType::coerce($type, null))->toBeNull()
+            ->and(fn () => ReflectionType::coerce($type, new \stdClass()))
+            ->toThrow(InvalidArgumentException::class, 'Value of type stdClass cannot be coerced to ' . $type . '.');
+    }
+    expect(ReflectionType::coerce($float, '1.25'))->toBe(1.25)
+        ->and(ReflectionType::coerce($float, false))->toBe(0.0)
+        ->and(ReflectionType::coerce($string, new StringableValue('once')))->toBe('once')
+        ->and(ReflectionType::coerce($array, new \ArrayIterator(['x' => 1])))->toBe(['x' => 1]);
+});
 
-    expect(ReflectionType::match($type, new BothTypes(), strict: true))->toBeTrue()
-        ->and(ReflectionType::getTypeNames($type))->toBe([FirstType::class, SecondType::class, ThirdType::class, 'null']);
-    expect(count($cache->getValue()))->toBeGreaterThan(0);
+test('local integer union candidate does not skip ambiguity or lose exact decimal semantics', function (): void {
+    $unique = parameterType(static fn (int|array $value) => null);
+    $ambiguous = parameterType(static fn (int|float $value) => null);
+    $withNull = parameterType(static fn (int|array|null $value) => null);
 
-    unset($type);
-    gc_collect_cycles();
-    expect($weak->get())->toBeNull()
-        ->and(count($cache->getValue()))->toBe(0);
+    foreach (['0', '-0.1', '1.234e2', (string) PHP_INT_MAX . '.0', (string) PHP_INT_MIN . '.0', true, false] as $value) {
+        $int = parameterType(static fn (int $value) => null);
+        expect(ReflectionType::coerce($unique, $value))->toBe(ReflectionType::coerce($int, $value));
+    }
+    expect(fn () => ReflectionType::coerce($ambiguous, '1.234e2'))
+        ->toThrow(InvalidArgumentException::class, 'ambiguous coercion')
+        ->and(fn () => ReflectionType::coerce($unique, PHP_INT_MAX . '.1'))
+        ->toThrow(InvalidArgumentException::class)
+        ->and(ReflectionType::coerce($withNull, null))->toBeNull()
+        ->and(ReflectionType::coerce($unique, ['value']))->toBe(['value']);
 });
