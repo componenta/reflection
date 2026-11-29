@@ -61,3 +61,27 @@ test('trait relative types require a consuming class scope', function (): void {
             $consumerScope,
         ))->toBeTrue();
 });
+
+trait RelativeUnionTypeTrait
+{
+    public function accept(\stdClass|self $value): void {}
+}
+
+test('type membership preserves DNF deduplication order and full relative scope validation', function (): void {
+    $type = (new ReflectionFunction(static fn ((FirstType&SecondType)|(FirstType&ThirdType)|null $value) => null))
+        ->getParameters()[0]->getType();
+
+    expect(ReflectionType::getTypeNames($type))->toBe([FirstType::class, SecondType::class, ThirdType::class, 'null'])
+        ->and(ReflectionType::contains($type, FirstType::class))->toBeTrue()
+        ->and(ReflectionType::contains($type, 'null'))->toBeTrue()
+        ->and(ReflectionType::contains($type, 'int'))->toBeFalse();
+
+    $relative = new ReflectionMethod(RelativeUnionTypeTrait::class, 'accept')->getParameters()[0]->getType();
+    $scope = new ReflectionClass(RelativeUnionTypeTrait::class);
+    // Even an earlier matching ordinary branch must not hide an invalid
+    // later relative scope during declaration-name membership queries.
+    expect(fn () => ReflectionType::contains($relative, \stdClass::class, $scope))
+        ->toThrow(InvalidArgumentException::class, 'consuming class context')
+        ->and(fn () => ReflectionType::getTypeNames($relative, $scope))
+        ->toThrow(InvalidArgumentException::class, 'consuming class context');
+});

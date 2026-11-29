@@ -95,7 +95,8 @@ final class ReflectionType
         $names = [];
         self::collectTypeNames($type, self::normalizeScope($scope), $names);
 
-        return array_values(array_unique($names));
+        // A named type contributes at most its name and a distinct null.
+        return $type instanceof ReflectionNamedType ? $names : array_values(array_unique($names));
     }
 
     /** @param ReflectionClass<covariant object>|class-string|null $scope */
@@ -108,13 +109,12 @@ final class ReflectionType
             return false;
         }
 
-        foreach (self::getTypeNames($type, $scope) as $name) {
-            if ($name === $typeName) {
-                return true;
-            }
-        }
-
-        return false;
+        // Resolve the entire declaration, including invalid relative scopes
+        // in later branches, as getTypeNames() does. Membership does not
+        // need deduplication or reindexing.
+        $names = [];
+        self::collectTypeNames($type, self::normalizeScope($scope), $names);
+        return in_array($typeName, $names, true);
     }
 
     /** @param ReflectionClass<covariant object>|null $scope */
@@ -139,19 +139,7 @@ final class ReflectionType
         }
 
         if ($type instanceof ReflectionUnionType) {
-            $hasCallable = false;
-            foreach ($type->getTypes() as $subType) {
-                // A matching ordinary member needs no callable lookup or autoload.
-                if ($subType instanceof ReflectionNamedType && $subType->getName() === 'callable') {
-                    $hasCallable = true;
-                    continue;
-                }
-                if (self::matchType($subType, $var, $strict, $scope)) {
-                    return true;
-                }
-            }
-
-            return $hasCallable && self::matchBuiltinType('callable', $var, $strict);
+            return self::matchUnionMembers($type->getTypes(), $var, $strict, $scope);
         }
 
         if ($type instanceof ReflectionIntersectionType) {
@@ -165,6 +153,27 @@ final class ReflectionType
         }
 
         throw new InvalidArgumentException(sprintf('Unsupported type: %s', $type::class));
+    }
+
+    /**
+     * @param list<NativeReflectionType> $members
+     * @param ReflectionClass<covariant object>|null $scope
+     */
+    private static function matchUnionMembers(array $members, mixed $value, bool $strict, ?ReflectionClass $scope): bool
+    {
+        $hasCallable = false;
+        foreach ($members as $member) {
+            // A matching ordinary member needs no callable lookup or autoload.
+            if ($member instanceof ReflectionNamedType && $member->getName() === 'callable') {
+                $hasCallable = true;
+                continue;
+            }
+            if (self::matchType($member, $value, $strict, $scope)) {
+                return true;
+            }
+        }
+
+        return $hasCallable && self::matchBuiltinType('callable', $value, $strict);
     }
 
     private static function matchBuiltinType(string $typeName, mixed $var, bool $strict): bool
@@ -203,12 +212,20 @@ final class ReflectionType
         }
 
         if ($type instanceof ReflectionUnionType) {
-            if (self::matchType($type, $value, strict: true, scope: $scope)) {
+            $members = $type->getTypes();
+            if (self::matchUnionMembers($members, $value, strict: true, scope: $scope)) {
                 return true;
             }
 
+            // Native union members are immutable. Preserve the previous
+            // two-read behavior for caller-defined ReflectionUnionType
+            // subclasses, whose overridden getter can be stateful.
+            if ($type::class !== ReflectionUnionType::class) {
+                $members = $type->getTypes();
+            }
+
             $coercible = 0;
-            foreach ($type->getTypes() as $subType) {
+            foreach ($members as $subType) {
                 if ($subType instanceof ReflectionNamedType && $subType->getName() === 'callable') {
                     continue;
                 }

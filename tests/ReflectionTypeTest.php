@@ -254,3 +254,46 @@ final class ChildScope extends BaseScope
     public function acceptSelf(self $value): void {}
     public function acceptParent(parent $value): void {}
 }
+
+
+test('native union coercion preserves exact members and checks all conversion candidates', function (): void {
+    $unique = parameterType(static fn (int|array $value) => null);
+    $ambiguous = parameterType(static fn (int|float $value) => null);
+    $dnf = parameterType(static fn ((FirstType&SecondType)|ThirdType|null $value) => null);
+    $both = new BothTypes();
+
+    foreach ([42, ['value'], '42', false] as $value) {
+        expect(ReflectionType::canCoerce($unique, $value))->toBeTrue();
+    }
+    expect(ReflectionType::coerce($unique, '42'))->toBe(42)
+        ->and(ReflectionType::canCoerce($ambiguous, '42'))->toBeFalse()
+        ->and(fn () => ReflectionType::coerce($ambiguous, '42'))->toThrow(InvalidArgumentException::class, 'ambiguous coercion')
+        ->and(ReflectionType::canCoerce($dnf, $both))->toBeTrue()
+        ->and(ReflectionType::coerce($dnf, $both))->toBe($both)
+        ->and(ReflectionType::canCoerce($dnf, null))->toBeTrue()
+        ->and(ReflectionType::coerce($dnf, null))->toBeNull()
+        ->and(ReflectionType::canCoerce($dnf, new FirstOnly()))->toBeFalse();
+});
+
+test('derived union readers keep their observable read sequence during coercion eligibility checks', function (): void {
+    $int = parameterType(static fn (int $value) => null);
+    $float = parameterType(static fn (float $value) => null);
+    $array = parameterType(static fn (array $value) => null);
+    $type = new class ($int, $float, $array) extends \ReflectionUnionType {
+        public int $reads = 0;
+
+        public function __construct(
+            private readonly NativeReflectionType $int,
+            private readonly NativeReflectionType $float,
+            private readonly NativeReflectionType $array,
+        ) {}
+
+        public function getTypes(): array
+        {
+            return ++$this->reads === 1 ? [$this->int, $this->float] : [$this->int, $this->array];
+        }
+    };
+
+    expect(ReflectionType::canCoerce($type, '42'))->toBeTrue()
+        ->and($type->reads)->toBe(2);
+});
