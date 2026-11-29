@@ -99,3 +99,11 @@ warm-path improvement. The structural suite remains to detect regressions.
 Distinct negative queries are measured separately from repeated misses. The
 adaptive index promotes after its bounded short-query miss cache is full;
 memory is then bounded by declarations rather than distinct query names.
+
+The type contract comparison runs the same deterministic matrix against the
+pre-conversion-optimization commit 2e1b05e3292572a3ed70e8f99e495329ec0fa6d2
+and the candidate. It compares values (including exact float bits), exception
+classes/messages and diagnostics for native named, nullable, union, intersection
+and DNF types, numeric limits, callable routes, iterables and relative scopes.
+The comparison is deliberately separate from timing and uses independent
+processes and freshly created values for each observation.

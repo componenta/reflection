@@ -47,6 +47,18 @@ jobs:
           path: .benchmark-unified-baseline
           persist-credentials: false
       - run: composer install --working-dir=.benchmark-unified-baseline --no-dev --no-interaction --prefer-dist
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 2e1b05e3292572a3ed70e8f99e495329ec0fa6d2
+          path: .benchmark-type-contract-baseline
+          persist-credentials: false
+      - run: composer install --working-dir=.benchmark-type-contract-baseline --no-dev --no-interaction --prefer-dist
+      - name: Check type behavior parity with pre-optimization implementation
+        run: |
+          php benchmarks/type-contract.php .benchmark-type-contract-baseline > /tmp/reflection-type-baseline.json
+          php benchmarks/type-contract.php . > /tmp/reflection-type-current.json
+          diff -u /tmp/reflection-type-baseline.json /tmp/reflection-type-current.json
+          php -r 'printf("Equivalent type observations: %d\n", count(json_decode(file_get_contents("/tmp/reflection-type-current.json"), true, flags: JSON_THROW_ON_ERROR)));'
       - name: Compare public APIs
         run: |
           echo "Baseline: $(git -C .benchmark-baseline rev-parse HEAD)"
