@@ -135,3 +135,38 @@ test('an out of range integer is rejected without casting warnings', function (s
     'huge positive exponent' => ['2e999999999999999999999'],
     'float beyond maximum' => [-(float) PHP_INT_MIN],
 ]);
+
+test('integer conversion preserves the exact inclusive lower floating point boundary', function (): void {
+    $type = intReflectionType();
+    $minimum = (float) PHP_INT_MIN;
+
+    expect(ReflectionType::match($type, $minimum))->toBeTrue()
+        ->and(ReflectionType::canCoerce($type, $minimum))->toBeTrue()
+        ->and(ReflectionType::coerce($type, $minimum))->toBe(PHP_INT_MIN);
+});
+
+test('integer conversion preserves exponent padding and truncation at zero', function (string $value, int $expected): void {
+    $type = intReflectionType();
+
+    expect(ReflectionType::canCoerce($type, $value))->toBeTrue()
+        ->and(ReflectionType::coerce($type, $value))->toBe($expected);
+})->with([
+    'positive exponent with implicit zeroes' => ['1.25e3', 1250],
+    'integer mantissa and positive exponent' => ['1e3', 1000],
+    'exponent reaches the zero boundary' => ['12e-2', 0],
+    'negative fraction truncates towards zero' => ['-3.2e-1', 0],
+    'positive integer with surrounding whitespace' => ["\t +42 \n", 42],
+]);
+
+test('integer conversion rejects the first representable decimal string outside either signed boundary', function (): void {
+    $type = intReflectionType();
+    $above = substr((string) PHP_INT_MAX, 0, -1) . '8.0';
+    $below = substr((string) PHP_INT_MIN, 0, -1) . '9.0';
+
+    foreach ([$above, $below] as $value) {
+        expect(ReflectionType::match($type, $value))->toBeFalse()
+            ->and(ReflectionType::canCoerce($type, $value))->toBeFalse()
+            ->and(fn () => ReflectionType::coerce($type, $value))->toThrow(InvalidArgumentException::class);
+    }
+});
+
