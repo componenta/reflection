@@ -94,7 +94,14 @@ final class ReflectorSnapshot
      */
     public static function parameterDeclaration(ReflectionParameter $source): ReflectionParameter
     {
-        [$function, $position] = self::parameter($source);
+        if ($source::class === ReflectionParameter::class) {
+            // Native parameters need neither an intermediate tuple nor a
+            // virtual reader dispatch through the derived-reflector helper.
+            $function = $source->getDeclaringFunction();
+            $position = $source->getPosition();
+        } else {
+            [$function, $position] = self::parameter($source);
+        }
 
         // A single parameter constructor avoids allocating every sibling in a
         // wide declaration. Short signatures are cheaper through getParameters().
