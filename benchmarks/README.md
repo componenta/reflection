@@ -60,3 +60,15 @@ Ordered, reversed-key and referenced pairs are measured separately so an
 optimization for the common array representation does not hide regressions
 for other valid representations. Closure capture is compared against the
 identity operation, since an existing Closure needs no further capture.
+
+## Complex types and same-contract comparison
+
+    php benchmarks/compare.php /path/to/baseline . 5 100000 type-api
+    php benchmarks/compare.php /path/to/previous-unified . 5 100000 unified-api
+
+The type suite checks named, nullable, union, intersection, DNF and
+relative types, including successful, impossible and ambiguous coercions.
+It checks each expected result before measurement. The unified API suite
+compares the same public operations and guarantees with the pinned
+previous unified revision, 846d682045e44b2f6425b11aa123af6c3a5c5c69.
+It complements, rather than replaces, the DI primitive comparison.

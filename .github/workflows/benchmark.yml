@@ -41,11 +41,23 @@ jobs:
           ref: e203077d12048936f078d37d1cf3badd661e1716
           path: .benchmark-di
           persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 846d682045e44b2f6425b11aa123af6c3a5c5c69
+          path: .benchmark-unified-baseline
+          persist-credentials: false
+      - run: composer install --working-dir=.benchmark-unified-baseline --no-dev --no-interaction --prefer-dist
       - name: Compare public APIs
         run: |
           echo "Baseline: $(git -C .benchmark-baseline rev-parse HEAD)"
           echo "Current: $(git rev-parse HEAD)"
           php benchmarks/compare.php .benchmark-baseline .
+      - name: Compare complex type operations
+        run: php benchmarks/compare.php .benchmark-baseline . 5 100000 type-api
+      - name: Compare unified API with pinned previous revision
+        run: |
+          echo "Unified baseline: $(git -C .benchmark-unified-baseline rev-parse HEAD)"
+          php benchmarks/compare.php .benchmark-unified-baseline . 5 100000 unified-api
       - name: Compare unified native primitives
         run: |
           echo "DI baseline: $(git -C .benchmark-di rev-parse HEAD)"
