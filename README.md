@@ -122,7 +122,7 @@ Reflection::clearReflectors();
 Class, function and method reflectors are cached strongly. Object and closure reflectors are cached weakly and reused while a caller holds the reflector. The cache itself adds no strong reference to the reflector or its subject.
 Cached handles are subclasses of the native reflector types. Calling `__construct()` again on a cached handle throws `LogicException`.
 
-Deep metadata for library-owned class reflectors indexes only attribute definitions; short queries retain early exit until a full index is requested. Borrowed and object reflectors are read on demand. Clearing the caches also discards the deep metadata index. Attribute instances are never cached by this index.
+Deep metadata for library-owned class reflectors indexes only attribute definitions; short queries retain early exit until a full index is requested or the bounded negative-query cache is full. Borrowed and object reflectors are read on demand. Clearing the caches also discards the deep metadata index. Attribute instances are never cached by this index.
 
 ## Development
 

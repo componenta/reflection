@@ -51,6 +51,7 @@ final class DeepMetadataIndex
     /**
      * Short lookups keep their original short-circuit behavior until the full
      * index is needed. Cache hits and a bounded number of negative queries.
+     * Repeated distinct misses justify building the complete declaration index.
      *
      * @param CachedClassReflection<covariant object> $reflector
      * @return ReflectionAttribute<object>|null
@@ -66,19 +67,28 @@ final class DeepMetadataIndex
             return $this->first[$key];
         }
 
-        foreach (self::scan($reflector, $name) as [, $attributes]) {
+        // A class-level hit does not require a generator or a member path.
+        $attribute = $reflector->getAttributes($name)[0] ?? null;
+        if ($attribute !== null) {
+            return $this->first[$key] = $attribute;
+        }
+
+        if ($this->misses >= self::MISS_LIMIT) {
+            // Stop repeatedly scanning for arbitrary absent names. The full
+            // index grows only with declared attributes, not query strings.
+            return $this->definitions($reflector, $name)[0][1][0] ?? null;
+        }
+
+        foreach (self::scanMembers($reflector, $name) as [, $attributes]) {
             return $this->first[$key] = $attributes[0];
         }
 
-        if ($this->misses < self::MISS_LIMIT) {
-            ++$this->misses;
-            $this->first[$key] = null;
-        }
-        return null;
+        ++$this->misses;
+        return $this->first[$key] = null;
     }
 
     /**
-     * Build the name index only when a full traversal is requested.
+     * Build the name index for a full traversal or repeated distinct misses.
      * Publish the complete index before any attribute constructor can run.
      *
      * @param CachedClassReflection<covariant object> $reflector
@@ -130,6 +140,16 @@ final class DeepMetadataIndex
             yield [$class, $attributes];
         }
 
+        yield from self::scanMembers($reflector, $name);
+    }
+
+    /**
+     * @param CachedClassReflection<covariant object> $reflector
+     * @return Generator<int, Entry>
+     */
+    private static function scanMembers(CachedClassReflection $reflector, ?string $name): Generator
+    {
+        $class = $reflector->getName();
         foreach ($reflector->getMethods() as $method) {
             $attributes = $method->getAttributes($name);
             if ($attributes !== []) {

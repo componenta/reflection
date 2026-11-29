@@ -145,23 +145,117 @@ test('borrowed class and object reflectors continue to follow the selected decla
 });
 
 
-test('short deep lookups bound negative entries and release an otherwise unowned reflector', function (): void {
+test('short deep lookups promote to a bounded declaration index and release an otherwise unowned reflector', function (): void {
     Reflection::clearReflectors();
     $cached = new \Componenta\Reflection\Internal\CachedClassReflection(Subject::class);
     $weak = WeakReference::create($cached);
     $indexProperty = new \ReflectionProperty(\Componenta\Reflection\Internal\DeepMetadataIndex::class, 'indexes');
-    for ($i = 0; $i < 128; ++$i) {
+    for ($i = 0; $i < 16; ++$i) {
         expect(Reflection::hasDeepMetadata($cached, 'MissingShortFlag' . $i))->toBeFalse();
     }
     $indexes = $indexProperty->getValue();
     $index = $indexes[$cached];
     $first = new \ReflectionProperty($index, 'first');
+    $all = new \ReflectionProperty($index, 'all');
+    $names = new \ReflectionProperty($index, 'byName');
     expect(count($first->getValue($index)))->toBe(16)
-        ->and(Reflection::hasDeepMetadata($cached, Flag::class))->toBeTrue()
-        ->and(count($first->getValue($index)))->toBe(17);
+        ->and($all->getValue($index))->toBeNull()
+        ->and(Reflection::hasDeepMetadata($cached, 'missingshortflag0'))->toBeFalse()
+        ->and($all->getValue($index))->toBeNull();
+
+    expect(Reflection::hasDeepMetadata($cached, Flag::class))->toBeTrue()
+        ->and(Reflection::getFirstDeepMetadata($cached, Flag::class)->value)->toBe('class-1');
+    for ($i = 16; $i < 128; ++$i) {
+        expect(Reflection::hasDeepMetadata($cached, 'MissingShortFlag' . $i))->toBeFalse();
+    }
+
+    expect($all->getValue($index))->not->toBeNull()
+        ->and($first->getValue($index))->toBe([])
+        ->and(count($names->getValue($index)))->toBe(2)
+        ->and(shape(Reflection::getDeepMetadata($cached, Flag::class)))
+        ->toBe(shape(Reflection::getDeepMetadata(new ReflectionClass(Subject::class), Flag::class)));
 
     unset($index, $cached);
     gc_collect_cycles();
     expect($weak->get())->toBeNull()
         ->and(count($indexes))->toBe(0);
+});
+
+
+// Unresolved attributes must remain discoverable without autoload, and an
+// unsuccessful attempt to instantiate them must not poison the index.
+#[LateLoadedDeepAttribute('late')]
+final class LateLoadedDeepSubject {}
+
+test('deep index preserves unresolved definitions and observes later attribute loading', function (): void {
+    Reflection::clearReflectors();
+    $name = __NAMESPACE__ . '\\LateLoadedDeepAttribute';
+    $cached = Reflection::class(LateLoadedDeepSubject::class);
+    $native = new ReflectionClass(LateLoadedDeepSubject::class);
+    $loads = 0;
+    $load = false;
+    $loader = static function (string $class) use ($name, &$loads, &$load): void {
+        if ($class !== $name) {
+            return;
+        }
+        ++$loads;
+        if ($load) {
+            eval('namespace ' . __NAMESPACE__ . '; #[\\Attribute] final class LateLoadedDeepAttribute { public function __construct(public string $value) {} }');
+        }
+    };
+    spl_autoload_register($loader, prepend: true);
+    try {
+        expect(Reflection::hasDeepMetadata($cached, $name))->toBeTrue()
+            ->and($loads)->toBe(0);
+        for ($i = 0; $i < 17; ++$i) {
+            expect(Reflection::hasDeepMetadata($cached, 'AbsentLateAttribute' . $i))->toBeFalse();
+        }
+        expect(Reflection::hasDeepMetadata($cached, $name))->toBeTrue()
+            ->and($loads)->toBe(0)
+            ->and(fn () => Reflection::getFirstDeepMetadata($cached, $name))->toThrow(\Error::class);
+        expect($loads)->toBe(1);
+
+        $load = true;
+        $first = Reflection::getFirstDeepMetadata($cached, $name);
+        expect($first->value)->toBe('late')
+            ->and($loads)->toBe(2)
+            ->and(shape(Reflection::getDeepMetadata($cached, $name)))
+            ->toBe(shape(Reflection::getDeepMetadata($native, $name)))
+            ->and(Reflection::getFirstDeepMetadata($cached, $name))->not->toBe($first);
+    } finally {
+        spl_autoload_unregister($loader);
+    }
+});
+
+final class AttributeValue
+{
+    public int $state = 0;
+}
+
+#[Attribute(Attribute::TARGET_ALL)]
+final class ObjectArgument
+{
+    public function __construct(public AttributeValue $value) {}
+}
+
+#[ObjectArgument(new AttributeValue())]
+final class ObjectArgumentSubject
+{
+    #[ObjectArgument(new AttributeValue())]
+    public function handle(): void {}
+}
+
+test('indexed attributes recreate object arguments just like native reflection', function (): void {
+    $cached = Reflection::class(ObjectArgumentSubject::class);
+    $native = new ReflectionClass(ObjectArgumentSubject::class);
+    $first = Reflection::getDeepMetadata($cached, ObjectArgument::class);
+    $first[ObjectArgumentSubject::class][0]->value->state = 9;
+    $second = Reflection::getDeepMetadata($cached, ObjectArgument::class);
+    $nativeResult = Reflection::getDeepMetadata($native, ObjectArgument::class);
+
+    foreach ($second as $path => $attributes) {
+        expect($attributes[0])->not->toBe($first[$path][0])
+            ->and($attributes[0]->value)->not->toBe($first[$path][0]->value)
+            ->and($attributes[0]->value->state)->toBe($nativeResult[$path][0]->value->state);
+    }
 });

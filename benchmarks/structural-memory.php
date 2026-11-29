@@ -57,3 +57,18 @@ printf("deep.after_clear %d bytes\n", memory_get_usage(false) - $start);
 if ($weak->get() !== null) {
     throw new \RuntimeException('Deep metadata retained its class reflector.');
 }
+
+$start = memory_get_usage(false);
+$large = Reflection::class(Large::class);
+for ($i = 0; $i < 17; ++$i) {
+    Reflection::hasDeepMetadata($large, 'DistinctMissing' . $i);
+}
+printf("deep.short_after_17_distinct_misses %d bytes\n", memory_get_usage(false) - $start);
+for ($i = 17; $i < 4096; ++$i) {
+    Reflection::hasDeepMetadata($large, 'DistinctMissing' . $i);
+}
+printf("deep.short_after_4096_distinct_misses %d bytes\n", memory_get_usage(false) - $start);
+Reflection::clearReflectors();
+unset($large);
+gc_collect_cycles();
+printf("deep.short_after_clear %d bytes\n", memory_get_usage(false) - $start);

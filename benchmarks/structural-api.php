@@ -40,6 +40,10 @@ $cases = [
     'deep.large_first' => [static fn () => Reflection::getFirstDeepMetadata($large, LateFlag::class)::class, LateFlag::class],
     'deep.large_has' => [static fn () => Reflection::hasDeepMetadata($large, LateFlag::class), true],
     'deep.large_miss' => [static fn () => Reflection::hasDeepMetadata($large, MissingFlag::class), false],
+    'deep.large_distinct_miss' => [static function () use ($large) {
+        static $sequence = 0;
+        return Reflection::hasDeepMetadata($large, 'MissingUnique' . ++$sequence);
+    }, false],
     'deep.large_named' => [static fn () => count(Reflection::getDeepMetadata($large, Flag::class)), 37],
     'deep.large_all' => [static fn () => count(Reflection::getDeepMetadata($large)), 38],
     'deep.large_borrowed' => [static fn () => count(Reflection::getDeepMetadata($nativeLarge, Flag::class)), 37],

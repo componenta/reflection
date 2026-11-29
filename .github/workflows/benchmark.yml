@@ -43,7 +43,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 2e1b05e3292572a3ed70e8f99e495329ec0fa6d2
+          ref: d437b94194666a8e1cd65932e14fae4ec169cda9
           path: .benchmark-unified-baseline
           persist-credentials: false
       - run: composer install --working-dir=.benchmark-unified-baseline --no-dev --no-interaction --prefer-dist

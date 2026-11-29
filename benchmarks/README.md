@@ -70,7 +70,7 @@ The type suite checks named, nullable, union, intersection, DNF and
 relative types, including successful, impossible and ambiguous coercions.
 It checks each expected result before measurement. The unified API suite
 compares the same public operations and guarantees with the pinned
-previous unified revision, 2e1b05e3292572a3ed70e8f99e495329ec0fa6d2.
+previous unified revision, d437b94194666a8e1cd65932e14fae4ec169cda9.
 It complements, rather than replaces, the DI primitive comparison.
 
 The comparison rejects missing cases, reordered cases, and non-positive or
@@ -95,3 +95,7 @@ structural caches; the memory script verifies release of their weak keys.
 A general weak cache of composite member reflectors was evaluated and rejected:
 its cold-path cost and retained native member graph outweighed the measured
 warm-path improvement. The structural suite remains to detect regressions.
+
+Distinct negative queries are measured separately from repeated misses. The
+adaptive index promotes after its bounded short-query miss cache is full;
+memory is then bounded by declarations rather than distinct query names.
