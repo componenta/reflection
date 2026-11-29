@@ -72,3 +72,6 @@ It checks each expected result before measurement. The unified API suite
 compares the same public operations and guarantees with the pinned
 previous unified revision, 846d682045e44b2f6425b11aa123af6c3a5c5c69.
 It complements, rather than replaces, the DI primitive comparison.
+
+The comparison rejects missing cases, reordered cases, and non-positive or
+non-finite timing samples instead of silently comparing inconsistent runs.

@@ -22,7 +22,16 @@ function measure(string $root, int $iterations, string $suite): array
     if ($status !== 0) {
         throw new RuntimeException('Benchmark process failed: ' . $root);
     }
-    return json_decode(implode("\n", $output), true, flags: JSON_THROW_ON_ERROR);
+    $result = json_decode(implode("\n", $output), true, flags: JSON_THROW_ON_ERROR);
+    if (!is_array($result) || $result === []) {
+        throw new RuntimeException('Benchmark returned no cases: ' . $root);
+    }
+    foreach ($result as $case => $timing) {
+        if (!is_string($case) || (!is_float($timing) && !is_int($timing)) || !is_finite((float) $timing) || $timing <= 0) {
+            throw new RuntimeException('Invalid benchmark measurement: ' . $root);
+        }
+    }
+    return $result;
 }
 
 function median(array $samples): float
@@ -32,11 +41,17 @@ function median(array $samples): float
 }
 
 $results = ['base' => [], 'head' => []];
+$expectedCases = null;
 for ($round = 0; $round < $rounds; ++$round) {
     // Alternate the process order to reduce warm-up and scheduling bias.
     $order = $round % 2 === 0 ? ['base' => $base, 'head' => $head] : ['head' => $head, 'base' => $base];
     foreach ($order as $name => $root) {
-        foreach (measure($root, $iterations, $suite) as $case => $value) {
+        $measurements = measure($root, $iterations, $suite);
+        $expectedCases ??= array_keys($measurements);
+        if (array_keys($measurements) !== $expectedCases) {
+            throw new RuntimeException('Benchmark case order or coverage changed: ' . $root);
+        }
+        foreach ($measurements as $case => $value) {
             $results[$name][$case][] = $value;
         }
     }
