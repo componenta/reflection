@@ -11,7 +11,7 @@ use TypeError;
 
 /**
  * Reject deprecated route representations before native probing or capture.
- * The supplied pair has already been detached from caller-owned reference cells.
+ * The caller has checked both numeric slots. Only native string checks occur here.
  *
  * @internal
  * @param array{0: mixed, 1: mixed} $value
@@ -70,12 +70,15 @@ function inspect_callable(
             return null;
         }
 
-        // Keep this small preparation step in both native hot paths: avoid
-        // another function call, preserve order and detach both reference slots.
-        $value = $ordered ? [$value[0], $value[1]] : [1 => $value[1], 0 => $value[0]];
+        // The strict syntax filter performs no autoload or application calls.
+        // Reject prohibited forms before copying either slot.
         if (!$allowDeprecatedForms && !is_modern_method_pair($value)) {
             return null;
         }
+
+        // Preserve key order and detach both reference slots before native
+        // validation, which can execute application autoloaders.
+        $value = $ordered ? [$value[0], $value[1]] : [1 => $value[1], 0 => $value[0]];
     } elseif (!$allowDeprecatedForms && is_string($value) && has_relative_callable_owner($value)) {
         return null;
     }
@@ -124,12 +127,15 @@ function capture_callable(
             return null;
         }
 
-        // Keep this small preparation step in both native hot paths: avoid
-        // another function call, preserve order and detach both reference slots.
-        $value = $ordered ? [$value[0], $value[1]] : [1 => $value[1], 0 => $value[0]];
+        // The strict syntax filter performs no autoload or application calls.
+        // Reject prohibited forms before copying either slot.
         if (!$allowDeprecatedForms && !is_modern_method_pair($value)) {
             return null;
         }
+
+        // Preserve key order and detach both reference slots before native
+        // validation, which can execute application autoloaders.
+        $value = $ordered ? [$value[0], $value[1]] : [1 => $value[1], 0 => $value[0]];
     } elseif (!is_string($value) && !is_object($value)) {
         return null;
     } elseif (!$allowDeprecatedForms && is_string($value) && has_relative_callable_owner($value)) {

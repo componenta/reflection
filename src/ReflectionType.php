@@ -117,12 +117,16 @@ final class ReflectionType
         return in_array($typeName, $names, true);
     }
 
-    /** @param ReflectionClass<covariant object>|null $scope */
+    /**
+     * @param ReflectionClass<covariant object>|null $scope
+     * @param array<NativeReflectionType>|null $unionMembers Members already read from this native union.
+     */
     private static function matchType(
         NativeReflectionType $type,
         mixed $var,
         bool $strict,
         ?ReflectionClass $scope,
+        ?array $unionMembers = null,
     ): bool {
         if ($type instanceof ReflectionNamedType) {
             if ($type->allowsNull() && $var === null) {
@@ -139,7 +143,19 @@ final class ReflectionType
         }
 
         if ($type instanceof ReflectionUnionType) {
-            return self::matchUnionMembers($type->getTypes(), $var, $strict, $scope);
+            $hasCallable = false;
+            foreach ($unionMembers ?? $type->getTypes() as $subType) {
+                // A matching ordinary member needs no callable lookup or autoload.
+                if ($subType instanceof ReflectionNamedType && $subType->getName() === 'callable') {
+                    $hasCallable = true;
+                    continue;
+                }
+                if (self::matchType($subType, $var, $strict, $scope)) {
+                    return true;
+                }
+            }
+
+            return $hasCallable && self::matchBuiltinType('callable', $var, $strict);
         }
 
         if ($type instanceof ReflectionIntersectionType) {
@@ -153,27 +169,6 @@ final class ReflectionType
         }
 
         throw new InvalidArgumentException(sprintf('Unsupported type: %s', $type::class));
-    }
-
-    /**
-     * @param array<NativeReflectionType> $members
-     * @param ReflectionClass<covariant object>|null $scope
-     */
-    private static function matchUnionMembers(array $members, mixed $value, bool $strict, ?ReflectionClass $scope): bool
-    {
-        $hasCallable = false;
-        foreach ($members as $member) {
-            // A matching ordinary member needs no callable lookup or autoload.
-            if ($member instanceof ReflectionNamedType && $member->getName() === 'callable') {
-                $hasCallable = true;
-                continue;
-            }
-            if (self::matchType($member, $value, $strict, $scope)) {
-                return true;
-            }
-        }
-
-        return $hasCallable && self::matchBuiltinType('callable', $value, $strict);
     }
 
     private static function matchBuiltinType(string $typeName, mixed $var, bool $strict): bool
@@ -213,7 +208,7 @@ final class ReflectionType
 
         if ($type instanceof ReflectionUnionType) {
             $members = $type->getTypes();
-            if (self::matchUnionMembers($members, $value, strict: true, scope: $scope)) {
+            if (self::matchType($type, $value, strict: true, scope: $scope, unionMembers: $members)) {
                 return true;
             }
 

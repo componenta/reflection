@@ -67,6 +67,7 @@ $cases = [
     'capture.reversed' => static fn () => CallableInspector::tryCapture($reversed),
     'capture.referenced' => static fn () => CallableInspector::tryCapture($referenced),
     'capture.strict_ordered' => static fn () => CallableInspector::tryCapture($ordinary, allowDeprecatedForms: false),
+    'capture.strict_qualified' => static fn () => CallableInspector::tryCapture($qualified, allowDeprecatedForms: false),
     'capture.closure' => static fn () => CallableInspector::tryCapture($closure),
     'capture.missing' => static fn () => CallableInspector::tryCapture($missing),
     'reflect.fresh_method' => static fn () => Reflection::tryCallable($ordinary, cached: false),
