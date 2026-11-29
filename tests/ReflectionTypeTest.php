@@ -297,3 +297,44 @@ test('derived union readers keep their observable read sequence during coercion 
     expect(ReflectionType::canCoerce($type, '42'))->toBeTrue()
         ->and($type->reads)->toBe(2);
 });
+
+
+test('composite type structure cache does not hold values, types or caller scopes', function (): void {
+    \Componenta\Reflection\Reflection::clearReflectors();
+    $type = parameterType(static fn ((FirstType&SecondType)|ThirdType|null $value) => null);
+    $weakType = \WeakReference::create($type);
+    $both = new BothTypes();
+    $weakValue = \WeakReference::create($both);
+
+    expect(ReflectionType::match($type, $both, strict: true))->toBeTrue()
+        ->and(ReflectionType::match($type, new FirstOnly(), strict: true))->toBeFalse()
+        ->and(ReflectionType::coerce($type, $both))->toBe($both)
+        ->and(ReflectionType::contains($type, ThirdType::class))->toBeTrue();
+    unset($both);
+    expect($weakValue->get())->toBeNull();
+
+    \Componenta\Reflection\Reflection::clearReflectors();
+    expect(ReflectionType::canCoerce($type, null))->toBeTrue()
+        ->and(ReflectionType::match($type, new ThirdOnly(), strict: true))->toBeTrue();
+
+    unset($type);
+    gc_collect_cycles();
+    expect($weakType->get())->toBeNull();
+});
+
+test('native composite cache never memoizes callable availability or conversion results', function (): void {
+    $type = parameterType(static fn (callable|int $value) => null);
+    $alias = __NAMESPACE__ . '\\LateTypeCallable_' . bin2hex(random_bytes(4));
+    $pair = [$alias, 'run'];
+    expect(ReflectionType::match($type, $pair, strict: true))->toBeFalse()
+        ->and(ReflectionType::canCoerce($type, $pair))->toBeFalse();
+
+    $target = new class {
+        public static function run(): string { return 'ok'; }
+    };
+    class_alias($target::class, $alias);
+
+    expect(ReflectionType::match($type, $pair, strict: true))->toBeTrue()
+        ->and(ReflectionType::canCoerce($type, $pair))->toBeTrue()
+        ->and(ReflectionType::coerce($type, $pair))->toBe($pair);
+});

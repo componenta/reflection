@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Componenta\Reflection;
 
 use Componenta\Arrayable\Arrayable;
+use Componenta\Reflection\Internal\CompositeTypeMembers;
 use InvalidArgumentException;
 use ReflectionClass;
 use ReflectionIntersectionType;
@@ -144,7 +145,7 @@ final class ReflectionType
 
         if ($type instanceof ReflectionUnionType) {
             $hasCallable = false;
-            foreach ($unionMembers ?? $type->getTypes() as $subType) {
+            foreach ($unionMembers ?? CompositeTypeMembers::get($type) as $subType) {
                 // A matching ordinary member needs no callable lookup or autoload.
                 if ($subType instanceof ReflectionNamedType && $subType->getName() === 'callable') {
                     $hasCallable = true;
@@ -159,7 +160,7 @@ final class ReflectionType
         }
 
         if ($type instanceof ReflectionIntersectionType) {
-            foreach ($type->getTypes() as $subType) {
+            foreach (CompositeTypeMembers::get($type) as $subType) {
                 if (!self::matchType($subType, $var, $strict, $scope)) {
                     return false;
                 }
@@ -207,7 +208,7 @@ final class ReflectionType
         }
 
         if ($type instanceof ReflectionUnionType) {
-            $members = $type->getTypes();
+            $members = CompositeTypeMembers::get($type);
             if (self::matchType($type, $value, strict: true, scope: $scope, unionMembers: $members)) {
                 return true;
             }
@@ -216,7 +217,7 @@ final class ReflectionType
             // two-read behavior for caller-defined ReflectionUnionType
             // subclasses, whose overridden getter can be stateful.
             if ($type::class !== ReflectionUnionType::class) {
-                $members = $type->getTypes();
+                $members = CompositeTypeMembers::get($type);
             }
 
             $coercible = 0;
@@ -292,7 +293,7 @@ final class ReflectionType
         }
 
         if ($type instanceof ReflectionUnionType) {
-            $members = $type->getTypes();
+            $members = CompositeTypeMembers::get($type);
             $callableMember = null;
             foreach ($members as $member) {
                 if ($member instanceof ReflectionNamedType && $member->getName() === 'callable') {
@@ -521,7 +522,7 @@ final class ReflectionType
         }
 
         if ($type instanceof ReflectionUnionType || $type instanceof ReflectionIntersectionType) {
-            foreach ($type->getTypes() as $subType) {
+            foreach (CompositeTypeMembers::get($type) as $subType) {
                 self::collectTypeNames($subType, $scope, $names);
             }
             return;

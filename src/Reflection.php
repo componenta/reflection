@@ -9,6 +9,7 @@ use Componenta\Reflection\Internal\CachedClassReflection;
 use Componenta\Reflection\Internal\CachedFunctionReflection;
 use Componenta\Reflection\Internal\CachedMethodReflection;
 use Componenta\Reflection\Internal\CachedObjectReflection;
+use Componenta\Reflection\Internal\CompositeTypeMembers;
 use Componenta\Reflection\Internal\NativeReflector;
 use Componenta\Reflection\Internal\UnreflectableCallable;
 use ReflectionAttribute;
@@ -388,6 +389,7 @@ final class Reflection
         self::$objects = null;
         self::$metadata = null;
         NativeReflector::clear();
+        CompositeTypeMembers::clear();
     }
 
     /**
