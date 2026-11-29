@@ -280,3 +280,79 @@ test('indexed attributes recreate object arguments just like native reflection',
     }
     expect($first[ObjectArgumentSubject::class][0]->value->state)->toBe(9);
 });
+
+final class MethodOnly
+{
+    #[Flag('method')]
+    public function handle(): void {}
+}
+
+final class PropertyOnly
+{
+    #[Flag('property')]
+    public string $value = '';
+}
+
+final class GetterOnly
+{
+    public string $value {
+        #[Flag('get')]
+        get => 'value';
+    }
+}
+
+final class SetterOnly
+{
+    public string $value {
+        get => $this->value;
+        #[Flag('set')]
+        set { $this->value = $value; }
+    }
+}
+
+final class ConstantOnly
+{
+    #[Flag('constant')]
+    public const VALUE = 1;
+}
+
+test('short and full deep metadata lookups discover each member kind without instantiating on existence checks', function (string $class, string $member, string $value, string $mode): void {
+    $reflector = match ($mode) {
+        'cached' => Reflection::class($class),
+        'native' => new ReflectionClass($class),
+        'object' => new ReflectionObject(new $class()),
+    };
+    Flag::$constructed = 0;
+    try {
+        expect(Reflection::hasDeepMetadata($reflector, Other::class))->toBeFalse()
+            ->and(Reflection::getFirstDeepMetadata($reflector, Other::class))->toBeNull()
+            ->and(Reflection::hasDeepMetadata($reflector, Flag::class))->toBeTrue()
+            ->and(Flag::$constructed)->toBe(0);
+
+        $first = Reflection::getFirstDeepMetadata($reflector, Flag::class);
+        expect($first)->toBeInstanceOf(Flag::class)
+            ->and($first->value)->toBe($value)
+            ->and(Flag::$constructed)->toBe(1);
+
+        expect(shape(Reflection::getDeepMetadata($reflector, Flag::class)))
+            ->toBe([$class . $member => [[Flag::class, $value]]])
+            ->and(Flag::$constructed)->toBe(2)
+            ->and(Reflection::hasDeepMetadata($reflector, Flag::class))->toBeTrue()
+            ->and(Reflection::hasDeepMetadata($reflector, Other::class))->toBeFalse()
+            ->and(Flag::$constructed)->toBe(2);
+
+        $next = Reflection::getFirstDeepMetadata($reflector, Flag::class);
+        expect($next)->not->toBe($first)
+            ->and($next->value)->toBe($value)
+            ->and(Flag::$constructed)->toBe(3);
+    } finally {
+        Flag::$constructed = 0;
+    }
+})->with([
+    'method' => [MethodOnly::class, '::handle()', 'method'],
+    'property' => [PropertyOnly::class, '::$value', 'property'],
+    'get hook' => [GetterOnly::class, '::$value::get()', 'get'],
+    'set hook' => [SetterOnly::class, '::$value::set()', 'set'],
+    'constant' => [ConstantOnly::class, '::VALUE', 'constant'],
+])->with(['cached', 'native', 'object']);
+
