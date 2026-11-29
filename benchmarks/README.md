@@ -70,8 +70,24 @@ The type suite checks named, nullable, union, intersection, DNF and
 relative types, including successful, impossible and ambiguous coercions.
 It checks each expected result before measurement. The unified API suite
 compares the same public operations and guarantees with the pinned
-previous unified revision, 846d682045e44b2f6425b11aa123af6c3a5c5c69.
+previous unified revision, 2e1b05e3292572a3ed70e8f99e495329ec0fa6d2.
 It complements, rather than replaces, the DI primitive comparison.
 
 The comparison rejects missing cases, reordered cases, and non-positive or
 non-finite timing samples instead of silently comparing inconsistent runs.
+
+
+## Structural caches
+
+    php benchmarks/compare.php /path/to/previous-unified . 5 5000 structural-api
+    php benchmarks/structural-memory.php /path/to/previous-unified
+    php benchmarks/structural-memory.php .
+
+The structural suite separates reused and newly reflected native types,
+small and large class declarations, short lookups, full traversal,
+borrowed reflectors and cold calls with cache reset. All timed paths
+assert their expected result before measurement. The large fixture has
+96 methods, 96 properties and 97 constants, with sparse annotations.
+Memory is measured with live type keys retained and again after clearing
+the caches. No attribute instances or lookup values are retained by the
+structural caches; the memory script verifies release of their weak keys.

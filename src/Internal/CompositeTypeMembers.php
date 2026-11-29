@@ -5,19 +5,19 @@ declare(strict_types=1);
 namespace Componenta\Reflection\Internal;
 
 use ReflectionIntersectionType;
-use ReflectionNamedType;
+use ReflectionType;
 use ReflectionUnionType;
 use WeakMap;
 
 /** @internal Reuse only immutable native composite type structure. */
 final class CompositeTypeMembers
 {
-    /** @var WeakMap<ReflectionUnionType|ReflectionIntersectionType, array<ReflectionNamedType|ReflectionIntersectionType>>|null */
+    /** @var WeakMap<ReflectionUnionType|ReflectionIntersectionType, array<ReflectionType>>|null */
     private static ?WeakMap $cache = null;
 
     private function __construct() {}
 
-    /** @return array<ReflectionNamedType|ReflectionIntersectionType> */
+    /** @return array<ReflectionType> */
     public static function get(ReflectionUnionType|ReflectionIntersectionType $type): array
     {
         // Derived readers may be stateful and may return different members.

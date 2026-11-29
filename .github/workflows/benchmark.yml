@@ -43,7 +43,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 846d682045e44b2f6425b11aa123af6c3a5c5c69
+          ref: 2e1b05e3292572a3ed70e8f99e495329ec0fa6d2
           path: .benchmark-unified-baseline
           persist-credentials: false
       - run: composer install --working-dir=.benchmark-unified-baseline --no-dev --no-interaction --prefer-dist
@@ -58,6 +58,13 @@ jobs:
         run: |
           echo "Unified baseline: $(git -C .benchmark-unified-baseline rev-parse HEAD)"
           php benchmarks/compare.php .benchmark-unified-baseline . 5 100000 unified-api
+      - name: Compare structural caches on warm and cold paths
+        run: |
+          php benchmarks/compare.php .benchmark-unified-baseline . 5 5000 structural-api
+          echo "Baseline structural memory"
+          php benchmarks/structural-memory.php .benchmark-unified-baseline
+          echo "Current structural memory"
+          php benchmarks/structural-memory.php .
       - name: Compare unified native primitives
         run: |
           echo "DI baseline: $(git -C .benchmark-di rev-parse HEAD)"

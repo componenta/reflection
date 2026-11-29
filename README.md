@@ -122,6 +122,8 @@ Reflection::clearReflectors();
 Class, function and method reflectors are cached strongly. Object and closure reflectors are cached weakly and reused while a caller holds the reflector. The cache itself adds no strong reference to the reflector or its subject.
 Cached handles are subclasses of the native reflector types. Calling `__construct()` again on a cached handle throws `LogicException`.
 
+Native union and intersection member lists are reused through a weak structural cache. Deep metadata for library-owned class reflectors indexes only attribute definitions; short queries retain early exit until a full index is requested. Borrowed and object reflectors are read on demand. Clearing the caches also discards the structural caches. Attribute instances and callable availability are never cached by these indexes.
+
 ## Development
 
 ```bash

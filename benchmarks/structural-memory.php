@@ -1,0 +1,59 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Componenta\Reflection\Benchmarks\Structural;
+
+use Componenta\Reflection\Reflection;
+use Componenta\Reflection\ReflectionType;
+use ReflectionParameter;
+use WeakReference;
+
+$root = $argv[1] ?? dirname(__DIR__);
+require $root . '/vendor/autoload.php';
+require __DIR__ . '/structural-fixtures.php';
+
+$parameter = new ReflectionParameter(static fn ((A&B)|(A&C)|null $value) => null, 0);
+$both = new Both();
+ReflectionType::match($parameter->getType(), $both, true);
+Reflection::getDeepMetadata(Reflection::class(Large::class));
+Reflection::clearReflectors();
+gc_collect_cycles();
+
+$types = [];
+for ($i = 0; $i < 4096; ++$i) {
+    $types[] = $parameter->getType();
+}
+$weak = WeakReference::create($types[0]);
+$start = memory_get_usage(false);
+foreach ($types as $type) {
+    ReflectionType::match($type, $both, true);
+    ReflectionType::getTypeNames($type);
+}
+unset($type);
+printf("structure.4096_retained_type_cache %d bytes\n", memory_get_usage(false) - $start);
+Reflection::clearReflectors();
+gc_collect_cycles();
+printf("structure.after_clear_with_types %d bytes\n", memory_get_usage(false) - $start);
+unset($types);
+gc_collect_cycles();
+if ($weak->get() !== null) {
+    throw new \RuntimeException('The type cache retained its native key.');
+}
+
+$start = memory_get_usage(false);
+$large = Reflection::class(Large::class);
+$weak = WeakReference::create($large);
+Reflection::getDeepMetadata($large);
+printf("deep.large_index %d bytes\n", memory_get_usage(false) - $start);
+for ($i = 0; $i < 4096; ++$i) {
+    Reflection::hasDeepMetadata($large, 'Missing' . $i);
+}
+printf("deep.large_after_4096_misses %d bytes\n", memory_get_usage(false) - $start);
+Reflection::clearReflectors();
+unset($large);
+gc_collect_cycles();
+printf("deep.after_clear %d bytes\n", memory_get_usage(false) - $start);
+if ($weak->get() !== null) {
+    throw new \RuntimeException('Deep metadata retained its class reflector.');
+}

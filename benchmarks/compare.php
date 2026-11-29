@@ -7,7 +7,7 @@ $head = $argv[2] ?? dirname(__DIR__);
 $rounds = (int) ($argv[3] ?? 5);
 $iterations = (int) ($argv[4] ?? 100000);
 $suite = $argv[5] ?? 'public-api';
-if (!in_array($suite, ['public-api', 'type-api', 'unified-api'], true)) {
+if (!in_array($suite, ['public-api', 'type-api', 'unified-api', 'structural-api'], true)) {
     throw new InvalidArgumentException('Unknown benchmark suite.');
 }
 if ($rounds < 3 || $rounds % 2 === 0 || $iterations < 1000) {
