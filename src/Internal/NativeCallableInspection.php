@@ -10,32 +10,20 @@ use Throwable;
 use TypeError;
 
 /**
- * Select the two route slots before native callability checks can autoload.
- * Preserve key order, and avoid keeping references to the caller's slots.
+ * Reject deprecated route representations before native probing or capture.
+ * The supplied pair has already been detached from caller-owned reference cells.
  *
  * @internal
- * @param array<array-key, mixed> $value
- * @return array{0: mixed, 1: mixed}|null
+ * @param array{0: mixed, 1: mixed} $value
  */
-function callable_method_pair(array $value, bool $allowDeprecatedForms): ?array
+function is_modern_method_pair(array $value): bool
 {
-    if (count($value) !== 2 || !isset($value[0], $value[1])) {
-        return null;
-    }
+    $owner = $value[0];
+    $method = $value[1];
 
-    if (!$allowDeprecatedForms) {
-        $owner = $value[0];
-        $method = $value[1];
-        if (!is_string($method) || str_contains($method, '::')
-            || (is_string($owner) && is_relative_callable_owner($owner))
-        ) {
-            return null;
-        }
-    }
-
-    // Native inspection/capture validates the slot types. Do not repeat
-    // those checks on the normal path.
-    return array_is_list($value) ? [$value[0], $value[1]] : [1 => $value[1], 0 => $value[0]];
+    return is_string($method) && !str_contains($method, '::')
+        && (!is_string($owner) || (strlen($owner) > 6 && $owner[0] !== '\\')
+            || !is_relative_callable_owner($owner));
 }
 
 /** @internal */
@@ -74,15 +62,19 @@ function inspect_callable(
         return $value;
     }
     if (is_array($value)) {
-        // The common, ordered pair needs no general key-order reconstruction.
-        // Copy both values, even when the original slots are references.
-        if ($allowDeprecatedForms && array_is_list($value) && count($value) === 2) {
-            $value = [$value[0], $value[1]];
-        } else {
-            $value = callable_method_pair($value, $allowDeprecatedForms);
-            if ($value === null) {
-                return null;
-            }
+        if (count($value) !== 2) {
+            return null;
+        }
+        $ordered = array_is_list($value);
+        if (!$ordered && !isset($value[0], $value[1])) {
+            return null;
+        }
+
+        // Keep this small preparation step in both native hot paths: avoid
+        // another function call, preserve order and detach both reference slots.
+        $value = $ordered ? [$value[0], $value[1]] : [1 => $value[1], 0 => $value[0]];
+        if (!$allowDeprecatedForms && !is_modern_method_pair($value)) {
+            return null;
         }
     } elseif (!$allowDeprecatedForms && is_string($value) && has_relative_callable_owner($value)) {
         return null;
@@ -124,15 +116,19 @@ function capture_callable(
         return $value;
     }
     if (is_array($value)) {
-        // The common, ordered pair needs no general key-order reconstruction.
-        // Copy both values, even when the original slots are references.
-        if ($allowDeprecatedForms && array_is_list($value) && count($value) === 2) {
-            $value = [$value[0], $value[1]];
-        } else {
-            $value = callable_method_pair($value, $allowDeprecatedForms);
-            if ($value === null) {
-                return null;
-            }
+        if (count($value) !== 2) {
+            return null;
+        }
+        $ordered = array_is_list($value);
+        if (!$ordered && !isset($value[0], $value[1])) {
+            return null;
+        }
+
+        // Keep this small preparation step in both native hot paths: avoid
+        // another function call, preserve order and detach both reference slots.
+        $value = $ordered ? [$value[0], $value[1]] : [1 => $value[1], 0 => $value[0]];
+        if (!$allowDeprecatedForms && !is_modern_method_pair($value)) {
+            return null;
         }
     } elseif (!is_string($value) && !is_object($value)) {
         return null;

@@ -561,3 +561,72 @@ test('strict owner selection accepts concrete aliases and rejects relative owner
             ->and(CallableInspector::tryCapture($owner . '::run', allowDeprecatedForms: false))->toBeNull();
     }
 });
+
+
+test('existing closures retain identity in every inspection and capture mode', function (): void {
+    $number = 0;
+    $closure = static function () use (&$number): int { return ++$number; };
+    foreach ([true, false] as $strictAbstract) {
+        foreach ([true, false] as $allowDeprecated) {
+            expect(CallableInspector::tryInspect($closure, $strictAbstract, $allowDeprecated))->toBe($closure)
+                ->and(CallableInspector::tryCapture($closure, $strictAbstract, $allowDeprecated))->toBe($closure)
+                ->and(CallableInspector::isCallable($closure, $allowDeprecated))->toBeTrue()
+                ->and($number)->toBe(0);
+        }
+    }
+    expect($closure())->toBe(1);
+});
+
+test('boolean inspection detaches ordered and reversed reference slots before autoload', function (): void {
+    foreach ([true, false] as $allowDeprecated) {
+        foreach ([true, false] as $ordered) {
+            $alias = __NAMESPACE__ . '\\PredicatePair_' . bin2hex(random_bytes(6));
+            $owner = $alias;
+            $method = 'run';
+            $pair = $ordered ? [&$owner, &$method] : [1 => &$method, 0 => &$owner];
+            $loader = static function (string $class) use ($alias, &$owner, &$method): void {
+                if ($class === $alias) {
+                    class_alias(Handler::class, $alias);
+                    $owner = \stdClass::class;
+                    $method = 'missing';
+                }
+            };
+            spl_autoload_register($loader);
+            try {
+                expect(CallableInspector::isCallable($pair, $allowDeprecated))->toBeTrue()
+                    ->and($pair[0])->toBe(\stdClass::class)
+                    ->and($pair[1])->toBe('missing');
+            } finally {
+                spl_autoload_unregister($loader);
+            }
+        }
+    }
+});
+
+test('native inspection and capture preserve application exceptions raised by diagnostic handlers', function (): void {
+    $route = [QualifiedChild::class, QualifiedParent::class . '::target'];
+    $failure = new \ErrorException('Application diagnostic failure.');
+    set_error_handler(static function (int $level, string $message) use ($failure): bool {
+        if ($level === E_DEPRECATED && str_starts_with($message, 'Callables of the form ')) {
+            throw $failure;
+        }
+        return false;
+    });
+    try {
+        foreach ([static fn () => CallableInspector::tryInspect($route),
+            static fn () => CallableInspector::tryCapture($route),
+            static fn () => CallableInspector::isCallable($route)] as $operation) {
+            try {
+                $operation();
+                throw new \LogicException('Expected application diagnostic failure.');
+            } catch (\ErrorException $error) {
+                expect($error)->toBe($failure);
+            }
+        }
+        expect(CallableInspector::tryInspect($route, allowDeprecatedForms: false))->toBeNull()
+            ->and(CallableInspector::tryCapture($route, allowDeprecatedForms: false))->toBeNull()
+            ->and(CallableInspector::isCallable($route, allowDeprecatedForms: false))->toBeFalse();
+    } finally {
+        restore_error_handler();
+    }
+});

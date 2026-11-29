@@ -50,12 +50,12 @@ final class CallableInspector
         bool $deferAbstractDispatch = true,
         bool $allowDeprecatedForms = true,
     ): mixed {
-        return inspect_callable($value, $deferAbstractDispatch, $allowDeprecatedForms);
+        return $value instanceof Closure ? $value : inspect_callable($value, $deferAbstractDispatch, $allowDeprecatedForms);
     }
 
     public static function isCallable(mixed $value, bool $allowDeprecatedForms = true): bool
     {
-        return inspect_callable($value, allowDeprecatedForms: $allowDeprecatedForms) !== null;
+        return $value instanceof Closure || inspect_callable($value, allowDeprecatedForms: $allowDeprecatedForms) !== null;
     }
 
     /**
@@ -69,7 +69,7 @@ final class CallableInspector
         bool $deferAbstractDispatch = true,
         bool $allowDeprecatedForms = true,
     ): ?Closure {
-        return capture_callable($value, $deferAbstractDispatch, $allowDeprecatedForms);
+        return $value instanceof Closure ? $value : capture_callable($value, $deferAbstractDispatch, $allowDeprecatedForms);
     }
 
     /** A captured magic route has no concrete callable declaration to inspect. */
@@ -109,10 +109,13 @@ final class CallableInspector
     /** Includes the instance-specific native Closure::__invoke reflector. */
     public static function isClosureDeclaration(ReflectionFunctionAbstract $reflection): bool
     {
-        if (NativeReflector::hasNativeFunctionReaders($reflection)) {
+        $type = $reflection::class;
+        if ($type === ReflectionFunction::class || $type === Internal\CachedFunctionReflection::class) {
+            return $reflection->isClosure();
+        }
+        if ($type === ReflectionMethod::class || $type === Internal\CachedMethodReflection::class) {
             return $reflection->isClosure()
-                || ($reflection instanceof ReflectionMethod
-                    && ($reflection->class ?? $reflection->getDeclaringClass()->getName()) === Closure::class
+                || (($reflection->class ?? $reflection->getDeclaringClass()->getName()) === Closure::class
                     && strcasecmp($reflection->name ?? $reflection->getName(), '__invoke') === 0);
         }
 
