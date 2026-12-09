@@ -117,7 +117,7 @@ final class Reflection
         };
     }
 
-    /** @param callable $callable */
+    /** @param callable|array<array-key, mixed> $callable */
     public static function callable(callable|array $callable): ReflectionFunctionAbstract
     {
         if (is_string($callable)) {
