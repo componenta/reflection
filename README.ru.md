@@ -5,13 +5,7 @@
 ## Установка
 
 ```bash
-composer require componenta/reflection:^3.0
-```
-
-Для проверки новых механизмов унифицированной рефлексии до выхода стабильного релиза используйте ветку разработки:
-
-```bash
-composer require componenta/reflection:dev-refactor/unified-reflection
+composer require componenta/reflection:^3.1
 ```
 
 ## Reflection

@@ -5,13 +5,7 @@ Reflection utilities for PHP 8.4+.
 ## Installation
 
 ```bash
-composer require componenta/reflection:^3.0
-```
-
-For the unreleased unified reflection APIs described below, use the development branch until the next stable release:
-
-```bash
-composer require componenta/reflection:dev-refactor/unified-reflection
+composer require componenta/reflection:^3.1
 ```
 
 ## Reflection
