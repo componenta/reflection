@@ -191,7 +191,15 @@ test('retains native rejection of an invalid callable array', function (array $i
 ]);
 
 test('reports no reflector for abstract static dispatch', function (bool $array): void {
-    expect(Reflection::reflect(AbstractDispatch::class . '::create'))->toBeInstanceOf(ReflectionMethod::class);
+    $concrete = $array ? [AbstractDispatch::class, 'create'] : AbstractDispatch::class . '::create';
+    $method = Reflection::reflect($concrete);
+    expect($method)->toBeInstanceOf(ReflectionMethod::class)
+        ->and($method->getDeclaringClass()->getName())->toBe(AbstractDispatch::class)
+        ->and($method->getName())->toBe('create')
+        ->and($method->isStatic())->toBeTrue()
+        ->and((string) $method->getReturnType())->toBe('object');
+
+
     foreach ([StaticDispatch::class, AbstractDispatch::class] as $class) {
         $input = $array ? [$class, 'missing'] : $class . '::missing';
         expect(Reflection::reflect($input))->toBeNull();
