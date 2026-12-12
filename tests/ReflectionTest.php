@@ -16,6 +16,7 @@ use WeakReference;
 
 beforeEach(function (): void {
     CountingAttribute::$constructed = 0;
+    TestAttribute::$constructed = 0;
 });
 
 test('reads and filters metadata through the public API', function (): void {
@@ -257,7 +258,8 @@ test('first deep metadata stops after the first matching attribute', function ()
 
     expect($attribute)
         ->toBeInstanceOf(TestAttribute::class)
-        ->and($attribute->value)->toBe('class-level');
+        ->and($attribute->value)->toBe('class-level')
+        ->and(TestAttribute::$constructed)->toBe(1);
 });
 
 function sharedFunction(): void {}
@@ -266,7 +268,12 @@ function SharedSymbol(): void {}
 #[Attribute(Attribute::TARGET_ALL | Attribute::IS_REPEATABLE)]
 final class TestAttribute
 {
-    public function __construct(public string $value = 'default') {}
+    public static int $constructed = 0;
+
+    public function __construct(public string $value = 'default')
+    {
+        ++self::$constructed;
+    }
 }
 
 #[Attribute(Attribute::TARGET_CLASS)]
