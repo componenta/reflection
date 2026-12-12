@@ -90,11 +90,22 @@ test('caches class function method closure and object reflectors independently',
     $closure = static function (): void {};
     $object = new AnnotatedClass();
 
-    expect(Reflection::class(AnnotatedClass::class))->toBe(Reflection::class(AnnotatedClass::class))
-        ->and(Reflection::callable(__NAMESPACE__ . '\\sharedFunction'))->toBe(Reflection::callable(__NAMESPACE__ . '\\sharedFunction'))
-        ->and(Reflection::callable([AnnotatedClass::class, 'staticMethod']))->toBe(Reflection::callable([AnnotatedClass::class, 'staticMethod']))
-        ->and(Reflection::callable($closure))->toBe(Reflection::callable($closure))
-        ->and(Reflection::object($object))->toBe(Reflection::object($object));
+    $class = Reflection::class(AnnotatedClass::class);
+    $function = Reflection::callable(__NAMESPACE__ . '\\sharedFunction');
+    $method = Reflection::callable([AnnotatedClass::class, 'staticMethod']);
+    $closureReflection = Reflection::callable($closure);
+    $objectReflection = Reflection::object($object);
+
+    expect($class)->toBeInstanceOf(ReflectionClass::class)
+        ->and($class)->toBe(Reflection::class(AnnotatedClass::class))
+        ->and($function)->toBeInstanceOf(ReflectionFunction::class)
+        ->and($function)->toBe(Reflection::callable(__NAMESPACE__ . '\\sharedFunction'))
+        ->and($method)->toBeInstanceOf(ReflectionMethod::class)
+        ->and($method)->toBe(Reflection::callable([AnnotatedClass::class, 'staticMethod']))
+        ->and($closureReflection)->toBeInstanceOf(ReflectionFunction::class)
+        ->and($closureReflection)->toBe(Reflection::callable($closure))
+        ->and($objectReflection)->toBeInstanceOf(ReflectionObject::class)
+        ->and($objectReflection)->toBe(Reflection::object($object));
 });
 
 test('shared reflector handles keep the originally selected declaration', function (): void {
