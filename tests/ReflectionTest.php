@@ -164,14 +164,24 @@ test('a class and function with the same FQN use separate caches', function (): 
     expect($classReflection)->toBeInstanceOf(ReflectionClass::class)
         ->and($functionReflection)->toBeInstanceOf(ReflectionFunction::class)
         ->and($classReflection->getName())->toBe(SharedSymbol::class)
-        ->and($functionReflection->getName())->toBe(__NAMESPACE__ . '\\SharedSymbol');
+        ->and($functionReflection->getName())->toBe(__NAMESPACE__ . '\\SharedSymbol')
+        ->and(Reflection::class(SharedSymbol::class))->toBe($classReflection)
+        ->and(Reflection::callable(__NAMESPACE__ . '\\SharedSymbol'))->toBe($functionReflection);
 });
 
 test('invokable callable reflection does not collide with class reflection', function (): void {
     $invokable = new InvokableClass();
 
-    expect(Reflection::callable($invokable))->toBeInstanceOf(ReflectionMethod::class)
-        ->and(Reflection::class(InvokableClass::class))->toBeInstanceOf(ReflectionClass::class);
+    $method = Reflection::callable($invokable);
+    $class = Reflection::class(InvokableClass::class);
+
+    expect($method)->toBeInstanceOf(ReflectionMethod::class)
+        ->and($method->getName())->toBe('__invoke')
+        ->and($method->getDeclaringClass()->getName())->toBe(InvokableClass::class)
+        ->and($class)->toBeInstanceOf(ReflectionClass::class)
+        ->and($class->getName())->toBe(InvokableClass::class)
+        ->and(Reflection::callable($invokable))->toBe($method)
+        ->and(Reflection::class(InvokableClass::class))->toBe($class);
 });
 
 test('object and closure caches do not keep user objects alive', function (): void {
