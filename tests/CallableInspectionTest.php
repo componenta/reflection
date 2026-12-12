@@ -49,8 +49,11 @@ abstract class AbstractDispatch implements StaticDispatch
 
 final class ConcreteDispatch implements StaticDispatch
 {
+    public static int $calls = 0;
+
     public static function __callStatic(string $name, array $arguments): string
     {
+        ++self::$calls;
         return $name;
     }
 }
@@ -216,13 +219,15 @@ test('treats an abstract static dispatch route as an invalid callable value', fu
 })->with(['array' => true, 'string' => false]);
 
 test('keeps a concrete magic route callable without a concrete reflector', function (): void {
+    ConcreteDispatch::$calls = 0;
     $input = [ConcreteDispatch::class, 'missing'];
     $type = callableType();
 
     expect(ReflectionType::match($type, $input, strict: true))->toBeTrue()
         ->and(ReflectionType::canCoerce($type, $input))->toBeTrue()
         ->and(ReflectionType::coerce($type, $input))->toBe($input)
-        ->and(Reflection::reflect($input))->toBeNull();
+        ->and(Reflection::reflect($input))->toBeNull()
+        ->and(ConcreteDispatch::$calls)->toBe(0);
 });
 
 test('preserves an application autoloader error with the same abstract method diagnostic', function (): void {
