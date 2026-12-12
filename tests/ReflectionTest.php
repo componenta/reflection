@@ -220,11 +220,33 @@ test('missing classes return null but autoloader failures propagate', function (
 });
 
 test('clearReflectors drops strong caches', function (): void {
-    $first = Reflection::class(PlainClass::class);
+    $read = static function (): array {
+        $class = Reflection::class(PlainClass::class);
+        $function = Reflection::callable(__NAMESPACE__ . '\\sharedFunction');
+        $method = Reflection::callable([AnnotatedClass::class, 'staticMethod']);
+
+        expect($class)->toBeInstanceOf(ReflectionClass::class)
+            ->and($class->getName())->toBe(PlainClass::class)
+            ->and($function)->toBeInstanceOf(ReflectionFunction::class)
+            ->and($function->getName())->toBe(__NAMESPACE__ . '\\sharedFunction')
+            ->and($method)->toBeInstanceOf(ReflectionMethod::class)
+            ->and($method->getDeclaringClass()->getName())->toBe(AnnotatedClass::class)
+            ->and($method->getName())->toBe('staticMethod');
+
+        return [$class, $function, $method];
+    };
+
+    $references = array_map(WeakReference::create(...), $read());
+    $before = $read();
+    foreach ($references as $index => $reference) {
+        expect($reference->get())->toBe($before[$index]);
+    }
 
     Reflection::clearReflectors();
 
-    expect(Reflection::class(PlainClass::class))->not->toBe($first);
+    foreach ($read() as $index => $reflector) {
+        expect($reflector)->not->toBe($before[$index]);
+    }
 });
 
 test('deep metadata uses unambiguous paths and includes property hooks', function (): void {
