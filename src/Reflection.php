@@ -27,9 +27,13 @@ use TypeError;
 use WeakMap;
 use WeakReference;
 
+use function array_key_exists;
 use function Componenta\Reflection\Internal\capture_callable;
 use function Componenta\Reflection\Internal\is_relative_callable_owner;
 use function Componenta\Reflection\Internal\inspect_callable;
+use function str_starts_with;
+use function strtolower;
+use function substr;
 
 final class Reflection
 {
@@ -238,7 +242,7 @@ final class Reflection
      */
     public static function class(string $class): ?ReflectionClass
     {
-        $key = self::classKey($class);
+        $key = strtolower(str_starts_with($class, '\\') ? substr($class, 1) : $class);
         if (isset(self::$classes[$key])) {
             /** @var ReflectionClass<new<T>> */
             return self::$classes[$key];
@@ -626,7 +630,7 @@ final class Reflection
     private static function method(string $class, string $method, bool $cached, bool $staticOwner): ?ReflectionMethod
     {
         if ($cached) {
-            $key = self::classKey($class) . '::' . strtolower($method);
+            $key = strtolower((str_starts_with($class, '\\') ? substr($class, 1) : $class) . '::' . $method);
             $reflection = self::$methods[$key] ?? null;
             if ($reflection !== null) {
                 if ($reflection->isPublic() && (!$staticOwner || $reflection->isStatic())) {
@@ -661,11 +665,6 @@ final class Reflection
             'Callable %s is resolved through magic dispatch and has no concrete signature to reflect.',
             $name,
         ));
-    }
-
-    private static function classKey(string $class): string
-    {
-        return strtolower(str_starts_with($class, '\\') ? substr($class, 1) : $class);
     }
 
     private static function functionKey(string $function): string

@@ -196,7 +196,11 @@ test('unset native reflector properties do not change declaration identity or re
     $methodCopy = ReflectorSnapshot::methodDeclaration($method);
     $propertyCopy = ReflectorSnapshot::propertyDeclaration($property);
 
-    unset($class->name, $method->name, $method->class, $property->name, $property->class);
+    unset($method->name, $property->class);
+    expect(ReflectorSnapshot::methodDeclaration($method)?->getName())->toBe('run')
+        ->and(ReflectorSnapshot::propertyDeclaration($property)?->getDeclaringClass()->getName())->toBe(Subject::class);
+
+    unset($class->name, $method->class, $property->name);
     expect(ReflectorSnapshot::sameDeclaration($class, $classCopy))->toBeTrue()
         ->and(ReflectorSnapshot::sameDeclaration($classCopy, $class))->toBeTrue()
         ->and(ReflectorSnapshot::classDeclaration($class)->getName())->toBe(Subject::class)

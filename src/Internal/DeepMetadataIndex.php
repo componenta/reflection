@@ -8,6 +8,9 @@ use Generator;
 use ReflectionAttribute;
 use WeakMap;
 
+use function array_key_exists;
+use function strtolower;
+
 /**
  * A lazy index for immutable, library-owned class declarations.
  * No object reflector, attribute instance, query result or application value

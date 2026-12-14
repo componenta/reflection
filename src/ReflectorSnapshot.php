@@ -14,6 +14,8 @@ use ReflectionMethod;
 use ReflectionParameter;
 use ReflectionProperty;
 
+use function str_starts_with;
+
 /**
  * Reconstruct native declaration reflectors without sharing caller-owned handles.
  * This is not a general clone of a reflector or its instance-specific metadata.
@@ -48,7 +50,12 @@ final class ReflectorSnapshot
         ReflectionMethod $source,
         ?ReflectionClass $lookupClass = null,
     ): ?ReflectionMethod {
-        [$owner, $name] = self::member($source);
+        if ($source::class === ReflectionMethod::class && isset($source->class, $source->name)) {
+            $owner = $source->class;
+            $name = $source->name;
+        } else {
+            [$owner, $name] = self::member($source);
+        }
         if ($source::class === ReflectionMethod::class
             ? ($source->isClosure() || ($owner === Closure::class && strcasecmp($name, '__invoke') === 0))
             : self::isInstanceSpecificMethod($source, $owner, $name)
@@ -80,6 +87,9 @@ final class ReflectorSnapshot
     /** Reconstruct a declared property, or null for a dynamic property. */
     public static function propertyDeclaration(ReflectionProperty $source): ?ReflectionProperty
     {
+        if ($source::class === ReflectionProperty::class && isset($source->class, $source->name)) {
+            return $source->isDefault() ? new ReflectionProperty($source->class, $source->name) : null;
+        }
         if (!self::isDeclaredProperty($source)) {
             return null;
         }

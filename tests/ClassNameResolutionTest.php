@@ -35,6 +35,13 @@ test('resolves valid class spellings before and after cache warming', function (
     }
 });
 
+test('method cache preserves class and method spelling rules', function (): void {
+    $method = Reflection::tryCallable([Reflection::class, 'hasMetadata']);
+    expect($method)->toBeInstanceOf(ReflectionMethod::class)
+        ->and(Reflection::tryCallable(['\\' . strtolower(Reflection::class), 'HASMETADATA']))->toBe($method)
+        ->and(Reflection::tryCallable(['\\\\' . Reflection::class, 'hasMetadata']))->toBeNull();
+});
+
 test('preserves aliases accepted by PHP outside identifier syntax', function (): void {
     Reflection::clearReflectors();
     $alias = __NAMESPACE__ . '\\alias-with-dash';
