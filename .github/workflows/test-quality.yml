@@ -2,7 +2,7 @@ name: Test quality
 
 on:
   push:
-    branches: [main, 'refactor/**']
+    branches: [main, dev, 'refactor/**']
   pull_request:
   workflow_dispatch:
 
