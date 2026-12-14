@@ -36,6 +36,10 @@ final class Child extends Subject {}
 
 final class DerivedMethod extends ReflectionMethod
 {
+    public string $name {
+        get => throw new \LogicException('A native snapshot must not read subclass property hooks.');
+    }
+
     public function getName(): string { return 'unrelated'; }
 }
 

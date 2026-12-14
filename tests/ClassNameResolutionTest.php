@@ -30,8 +30,10 @@ test('resolves valid class spellings before and after cache warming', function (
     Reflection::clearReflectors();
     $spellings = [Target::class, '\\' . Target::class, strtolower(Target::class), '\\' . strtoupper(Target::class)];
 
+    $expected = Reflection::class(Target::class);
+    expect($expected?->getName())->toBe(Target::class);
     foreach ($spellings as $name) {
-        expect(Reflection::class($name)?->getName())->toBe(Target::class);
+        expect(Reflection::class($name))->toBe($expected);
     }
 });
 
