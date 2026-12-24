@@ -7,6 +7,8 @@ namespace Componenta\Reflection\Internal;
 use InvalidArgumentException;
 use ReflectionMethod;
 
+require_once __DIR__ . '/ReflectorInitialization.php';
+
 /** @internal */
 final class CachedMethodReflection extends ReflectionMethod
 {

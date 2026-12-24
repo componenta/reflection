@@ -14,10 +14,10 @@
     "license": "MIT",
     "require": {
         "php": "^8.4",
-        "componenta/arrayable": "^1.0"
+        "componenta/arrayable": "^1.0.1"
     },
     "require-dev": {
-        "pestphp/pest": "^4.0",
+        "pestphp/pest": "^4.0 || ^5.5",
         "phpstan/phpstan": "^2.1"
     },
     "autoload": {
@@ -55,7 +55,8 @@
     "prefer-stable": true,
     "extra": {
         "branch-alias": {
-            "dev-main": "3.0.x-dev"
+            "dev-main": "3.1.x-dev",
+            "dev-dev": "3.1.x-dev"
         }
     }
 }

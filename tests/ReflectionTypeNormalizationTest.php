@@ -93,12 +93,43 @@ trait UnresolvedRelativeTypes
     public function parentValue(parent $value): void {}
     public function selfValue(self $value): void {}
     public function lateValue(): static { return $this; }
+    public function mixedCase(?SeLf $child, PARENT $base): void {}
 }
 
 final class RelativeReturnChild extends RelativeReturnParent
 {
     use UnresolvedRelativeTypes;
 }
+
+test('trait relative keywords resolve regardless of their spelling', function (int $position, array $names): void {
+    $type = new ReflectionMethod(UnresolvedRelativeTypes::class, 'mixedCase')->getParameters()[$position]->getType();
+    $scope = RelativeReturnChild::class;
+    $value = new $names[0]();
+
+    expect(ReflectionType::getTypeNames($type, $scope))->toBe($names)
+        ->and(ReflectionType::contains($type, $names[0], $scope))->toBeTrue()
+        ->and(ReflectionType::match($type, $value, strict: true, scope: $scope))->toBeTrue()
+        ->and(ReflectionType::canCoerce($type, $value, $scope))->toBeTrue()
+        ->and(ReflectionType::coerce($type, $value, $scope))->toBe($value)
+        ->and(fn () => ReflectionType::match($type, $value))->toThrow(InvalidArgumentException::class, 'requires declaring class context')
+        ->and(fn () => ReflectionType::getTypeNames($type, UnresolvedRelativeTypes::class))
+        ->toThrow(InvalidArgumentException::class, 'consuming class context');
+})->with([
+    'nullable self' => [0, [RelativeReturnChild::class, 'null']],
+    'parent' => [1, [RelativeReturnParent::class]],
+]);
+
+test('unresolved relative membership ignores case and preserves the declared spelling', function (): void {
+    [$child, $base] = new ReflectionMethod(UnresolvedRelativeTypes::class, 'mixedCase')->getParameters();
+    $static = new ReflectionMethod(UnresolvedRelativeTypes::class, 'lateValue')->getReturnType();
+
+    expect(ReflectionType::getTypeNames($child->getType()))->toBe(['SeLf', 'null'])
+        ->and(ReflectionType::contains($child->getType(), 'self'))->toBeTrue()
+        ->and(ReflectionType::contains($base->getType(), 'Parent'))->toBeTrue()
+        ->and(ReflectionType::contains($static, 'STATIC'))->toBeTrue()
+        ->and(ReflectionType::contains($base->getType(), 'self'))->toBeFalse()
+        ->and(ReflectionType::contains($child->getType(), 'self', RelativeReturnChild::class))->toBeFalse();
+});
 
 test('relative type operations accept a valid class name as the declaring scope', function (): void {
     $scope = RelativeReturnChild::class;

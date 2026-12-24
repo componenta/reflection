@@ -45,24 +45,26 @@ for ($i = 0; $i < $count; ++$i) {
 Reflection::class(AliasTarget::class);
 Reflection::callable([AliasTarget::class, 'run']);
 Reflection::callable('strlen');
+Reflection::hasMetadata(Reflection::class(AliasTarget::class), Label::class);
+Reflection::getFirstMetadata(Reflection::class(AliasTarget::class), Label::class);
 Reflection::clearReflectors();
 
 function cacheCounts(): array
 {
-    $result = [];
-    foreach (['classes', 'functions', 'methods', 'metadata'] as $name) {
-        $value = new ReflectionProperty(Reflection::class, $name)->getValue();
-        $result[$name] = $value === null ? 0 : count($value);
-        if ($name === 'metadata') {
-            $result['metadata_queries'] = 0;
-            if ($value !== null) {
-                foreach ($value as $entries) {
-                    $result['metadata_queries'] += count($entries);
-                }
-            }
-        }
+    $calls = new ReflectionProperty(Reflection::class, 'callables')->getValue();
+    $metadata = new ReflectionProperty(Reflection::class, 'metadata')->getValue();
+    $definitions = $metadata === null ? null : new ReflectionProperty($metadata, 'metadata')->getValue($metadata);
+    $queries = 0;
+    foreach ($definitions ?? [] as $entries) {
+        $queries += count($entries);
     }
-    return $result;
+    return [
+        'classes' => count(new ReflectionProperty(Reflection::class, 'classes')->getValue()),
+        'functions' => $calls === null ? 0 : count(new ReflectionProperty($calls, 'functions')->getValue($calls)),
+        'methods' => $calls === null ? 0 : count(new ReflectionProperty($calls, 'methods')->getValue($calls)),
+        'metadata' => count($definitions ?? []),
+        'metadata_queries' => $queries,
+    ];
 }
 
 function runCase(string $name, iterable $items, \Closure $operation): void
@@ -103,6 +105,9 @@ try {
         spl_autoload_register($loader);
     }
 }
-runCase('metadata.misses', $classes, static function ($name): void {
+runCase('metadata.has_misses', $classes, static function ($name): void {
     Reflection::hasMetadata(Reflection::class(AliasTarget::class), $name);
+});
+runCase('metadata.first_misses', $classes, static function ($name): void {
+    Reflection::getFirstMetadata(Reflection::class(AliasTarget::class), $name);
 });

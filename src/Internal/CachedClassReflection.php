@@ -6,6 +6,8 @@ namespace Componenta\Reflection\Internal;
 
 use ReflectionClass;
 
+require_once __DIR__ . '/ReflectorInitialization.php';
+
 /**
  * @template T of object
  * @extends ReflectionClass<T>

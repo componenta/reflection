@@ -8,7 +8,7 @@ Run `python3 tools/mutation_runner.py --min=80 --workers=4` after installing
 development dependencies. The runner uses the installed Pest mutation plugin's
 default AST generator, then executes the complete Pest suite on each changed
 source in an isolated copy of the package. It does not use Pest's filtered
-mutation workers, since Composer eagerly loads the native callable functions
+mutation workers, since Composer eagerly loads the public entry points
 and worker failures must not be mistaken for test failures.
 
 Every worker must first pass the unmodified suite. Each source's unmutated

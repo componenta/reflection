@@ -6,60 +6,62 @@ namespace Componenta\Reflection;
 
 use Closure;
 use Componenta\Reflection\Internal\CachedClassReflection;
-use Componenta\Reflection\Internal\CachedFunctionReflection;
-use Componenta\Reflection\Internal\CachedMethodReflection;
 use Componenta\Reflection\Internal\CachedObjectReflection;
+use Componenta\Reflection\Internal\CallableReflector;
 use Componenta\Reflection\Internal\DeepMetadataIndex;
-use Componenta\Reflection\Internal\NativeReflector;
-use Componenta\Reflection\Internal\UnreflectableCallable;
+use Componenta\Reflection\Internal\Metadata;
 use ReflectionAttribute;
 use ReflectionClass;
 use ReflectionClassConstant;
 use ReflectionConstant;
 use ReflectionFunction;
 use ReflectionFunctionAbstract;
-use ReflectionMethod;
 use ReflectionObject;
 use ReflectionParameter;
 use ReflectionProperty;
-use Reflector;
-use TypeError;
 use WeakMap;
 use WeakReference;
 
-use function array_key_exists;
-use function Componenta\Reflection\Internal\capture_callable;
-use function Componenta\Reflection\Internal\is_relative_callable_owner;
-use function Componenta\Reflection\Internal\inspect_callable;
+use function class_exists;
+use function interface_exists;
 use function str_starts_with;
 use function strtolower;
 use function substr;
+use function trait_exists;
 
+/** @phpstan-type MetadataSource ReflectionFunctionAbstract|ReflectionClass<covariant object>|ReflectionParameter|ReflectionClassConstant|ReflectionConstant|ReflectionProperty */
 final class Reflection
 {
-    private const int METADATA_MISS_CACHE_LIMIT = 16;
+    private static ?CallableReflector $callables = null;
+    private static ?Metadata $metadata = null;
+
+    /** @var WeakMap<CachedClassReflection<covariant object>, DeepMetadataIndex>|null */
+    private static ?WeakMap $indexes = null;
 
     /** @var array<string, ReflectionClass<covariant object>> */
     private static array $classes = [];
 
-    /** @var array<string, ReflectionFunction> */
-    private static array $functions = [];
-
-    /** @var array<string, ReflectionMethod> */
-    private static array $methods = [];
-
-    /** @var WeakMap<Closure, WeakReference<ReflectionFunction>>|null */
-    private static ?WeakMap $closures = null;
-
     /** @var WeakMap<object, WeakReference<ReflectionObject<covariant object>>>|null */
     private static ?WeakMap $objects = null;
 
-    /** @var WeakMap<Reflector, array<string, list<ReflectionAttribute<object>>|null>>|null */
-    private static ?WeakMap $metadata = null;
+    private static function loadMetadata(): Metadata
+    {
+        // A prepended autoloader could retarget a borrowed reflector before the read.
+        if (!class_exists(Metadata::class, false)) {
+            require_once __DIR__ . '/Internal/Metadata.php';
+        }
+        return new Metadata();
+    }
+
+    private static function loadCallables(): CallableReflector
+    {
+        require_once __DIR__ . '/Internal/CallableReflector.php';
+        return new CallableReflector();
+    }
 
     /**
      * @template T of object
-     * @param ReflectionFunctionAbstract|ReflectionClass<covariant object>|ReflectionParameter|ReflectionClassConstant|ReflectionConstant|ReflectionProperty $reflector
+     * @param MetadataSource $reflector
      * @param class-string<T>|null $name
      * @return list<T>|null
      */
@@ -67,14 +69,12 @@ final class Reflection
         ReflectionFunctionAbstract|ReflectionClass|ReflectionParameter|ReflectionClassConstant|ReflectionConstant|ReflectionProperty $reflector,
         ?string $name = null,
     ): ?array {
-        /** @var list<ReflectionAttribute<T>>|null $definitions */
-        $definitions = self::metadataDefinitions($reflector, $name);
-        return $definitions === null ? null : self::instantiateMetadata($definitions);
+        return (self::$metadata ??= self::loadMetadata())->getMetadata($reflector, $name);
     }
 
     /**
      * @template T of object
-     * @param ReflectionFunctionAbstract|ReflectionClass<covariant object>|ReflectionParameter|ReflectionClassConstant|ReflectionConstant|ReflectionProperty $reflector
+     * @param MetadataSource $reflector
      * @param class-string<T> $name
      * @return T|null
      */
@@ -82,140 +82,45 @@ final class Reflection
         ReflectionFunctionAbstract|ReflectionClass|ReflectionParameter|ReflectionClassConstant|ReflectionConstant|ReflectionProperty $reflector,
         string $name,
     ): ?object {
-        $definitions = self::metadataDefinitions($reflector, $name);
-        if ($definitions === null) {
-            return null;
-        }
-
-        /** @var T $instance */
-        $instance = $definitions[0]->newInstance();
-
-        return $instance;
+        /** @var list<ReflectionAttribute<T>>|null $definitions */
+        $definitions = (self::$metadata ??= self::loadMetadata())->definitions($reflector, $name);
+        return $definitions === null ? null : $definitions[0]->newInstance();
     }
 
     /**
-     * @param ReflectionFunctionAbstract|ReflectionClass<covariant object>|ReflectionParameter|ReflectionClassConstant|ReflectionConstant|ReflectionProperty $reflector
+     * @param MetadataSource $reflector
      * @param class-string $name
      */
     public static function hasMetadata(
         ReflectionFunctionAbstract|ReflectionClass|ReflectionParameter|ReflectionClassConstant|ReflectionConstant|ReflectionProperty $reflector,
         string $name,
     ): bool {
-        return self::metadataDefinitions($reflector, $name) !== null;
+        if (!$reflector instanceof ReflectionConstant) {
+            return $reflector->getAttributes($name) !== [];
+        }
+        return (self::$metadata ??= self::loadMetadata())->definitions($reflector, $name) !== null;
     }
 
     /** @return ReflectionFunctionAbstract|ReflectionClass<covariant object>|null */
     public static function reflect(mixed $value): ReflectionFunctionAbstract|ReflectionClass|ReflectionObject|null
     {
-        $callable = inspect_callable($value);
-        if ($callable !== null) {
-            return is_string($callable)
-                ? self::reflectString($callable, true)
-                : self::reflectNonStringCallable($callable);
-        }
-
-        return match (true) {
-            is_object($value) => self::object($value),
-            is_string($value) => self::class($value),
-            default => null,
-        };
+        return (self::$callables ??= self::loadCallables())->reflect($value);
     }
 
     /** @param callable|array<array-key, mixed> $callable */
     public static function callable(callable|array $callable): ReflectionFunctionAbstract
     {
-        if (is_string($callable)) {
-            return self::reflectString($callable, true)
-                ?? throw self::noConcreteSignature($callable);
-        }
-        if (is_object($callable)) {
-            return $callable instanceof Closure
-                ? (self::closure($callable, true) ?? throw self::noConcreteSignature($callable))
-                : self::invokable($callable, true);
-        }
-        if (is_array($callable)) {
-            $callable = inspect_callable($callable, deferAbstractDispatch: false);
-            if ($callable === null) {
-                throw new TypeError(sprintf(
-                    '%s(): Argument #1 ($callable) must be of type callable, array given.',
-                    __METHOD__,
-                ));
-            }
-        }
-
-        return self::reflectNonStringCallable($callable)
-            ?? throw self::noConcreteSignature($callable);
+        return (self::$callables ??= self::loadCallables())->callable($callable);
     }
 
-    /**
-     * Return a concrete reflector or null for invalid and magic-dispatched routes.
-     * Disable caching for callers that must own an independent native reflector.
-     * Autoloader exceptions are propagated.
-     */
+    /** @return ($value is Closure ? ReflectionFunction|null : ReflectionFunctionAbstract|null) */
     public static function tryCallable(mixed $value, bool $cached = true): ?ReflectionFunctionAbstract
     {
-        if ($value instanceof Closure) {
-            return self::closure($value, $cached);
+        if (!$cached && $value instanceof Closure) {
+            $reflection = new ReflectionFunction($value);
+            return CallableInspector::isMagicClosure($reflection) ? null : $reflection;
         }
-        $callable = inspect_callable($value);
-        if ($callable === null) {
-            return null;
-        }
-
-        return is_string($callable)
-            ? self::reflectString($callable, $cached)
-            : self::reflectNonStringCallable($callable, $cached);
-    }
-
-    /** @param callable $callable */
-    private static function reflectNonStringCallable(mixed $callable, bool $cached = true): ?ReflectionFunctionAbstract
-    {
-        if ($callable instanceof Closure) {
-            return self::closure($callable, $cached);
-        }
-
-        if (is_array($callable)) {
-            [$owner, $method] = $callable;
-            $staticOwner = is_string($owner);
-            if (!$staticOwner && $owner instanceof Closure && strcasecmp((string) $method, '__invoke') === 0) {
-                return self::closure($owner, $cached);
-            }
-            if (str_contains((string) $method, '::')) {
-                return self::qualifiedMethod($callable, $staticOwner, $cached);
-            }
-            return self::method($staticOwner ? $owner : $owner::class, (string) $method, $cached, $staticOwner);
-        }
-
-        if (!is_object($callable)) {
-            throw new \LogicException('Unsupported callable representation.');
-        }
-
-        return self::invokable($callable, $cached);
-    }
-
-    /** Inspect a string already validated as a native callable. */
-    private static function reflectString(string $callable, bool $cached): ?ReflectionFunctionAbstract
-    {
-        $separator = strrpos($callable, '::');
-        if ($separator !== false) {
-            $class = substr($callable, 0, $separator);
-            $method = substr($callable, $separator + 2);
-
-            // Native callable parameter validation can admit relative names in
-            // this class's scope. Reject them before autoloading a pseudo-owner.
-            if (($separator <= 6 || $class[0] === '\\') && is_relative_callable_owner($class)) {
-                throw new TypeError('Relative callable owners require an explicitly captured Closure.');
-            }
-
-            return self::method($class, $method, $cached, staticOwner: true);
-        }
-
-        if (!$cached) {
-            return new ReflectionFunction($callable);
-        }
-        $key = self::functionKey($callable);
-
-        return self::$functions[$key] ??= new CachedFunctionReflection($callable);
+        return (self::$callables ??= self::loadCallables())->tryCallable($value, $cached);
     }
 
     /**
@@ -225,12 +130,15 @@ final class Reflection
      */
     public static function object(object $object): ReflectionObject
     {
-        $cache = self::$objects ??= new WeakMap();
         /** @var ReflectionObject<T>|null $reflection */
-        $reflection = ($cache[$object] ?? null)?->get();
+        $reflection = (self::$objects[$object] ?? null)?->get();
         if ($reflection === null) {
+            if (!class_exists(CachedObjectReflection::class, false)) {
+                require_once __DIR__ . '/Internal/CachedObjectReflection.php';
+            }
             $reflection = new CachedObjectReflection($object);
-            $cache[$object] = WeakReference::create($reflection);
+            self::$objects ??= new WeakMap();
+            self::$objects[$object] = WeakReference::create($reflection);
         }
         return $reflection;
     }
@@ -243,23 +151,20 @@ final class Reflection
     public static function class(string $class): ?ReflectionClass
     {
         $key = strtolower(str_starts_with($class, '\\') ? substr($class, 1) : $class);
-        if (isset(self::$classes[$key])) {
+        $cached = self::$classes[$key] ?? null;
+        if ($cached !== null) {
             /** @var ReflectionClass<new<T>> */
-            return self::$classes[$key];
+            return $cached;
         }
 
-        if (!class_exists($class)
-            && !interface_exists($class, false)
-            && !trait_exists($class, false)
-            && !enum_exists($class, false)
-        ) {
+        // class_exists also covers enums. Only the first lookup may autoload.
+        if (!class_exists($class) && !interface_exists($class, false) && !trait_exists($class, false)) {
             return null;
         }
 
-        /** @var class-string<new<T>> $class */
-        $reflection = new CachedClassReflection($class);
+        static $loaded = require_once __DIR__ . '/Internal/CachedClassReflection.php';
         /** @var ReflectionClass<new<T>> */
-        return self::$classes[$key] ??= $reflection;
+        return self::$classes[$key] ??= new CachedClassReflection($class);
     }
 
     /**
@@ -270,46 +175,10 @@ final class Reflection
      */
     public static function getDeepMetadata(ReflectionClass $reflector, ?string $name = null): array
     {
-        if ($reflector instanceof CachedClassReflection) {
-            /** @var list<array{string, list<ReflectionAttribute<T>>}> $definitions */
-            $definitions = DeepMetadataIndex::for($reflector)->definitions($reflector, $name);
-            $result = [];
-            foreach ($definitions as [$path, $attributes]) {
-                $result[$path] = self::instantiateMetadata($attributes);
-            }
-            return $result;
-        }
-
-        // Attribute constructors can change a caller-owned reflector.
-        /** @var list<array{string, list<ReflectionAttribute<T>>}> $definitions */
-        $definitions = [];
-        [$className, $reflector, $classDefinitions, $ownerName] = self::deepClassDefinitions($reflector, $name);
-        if ($classDefinitions !== null) {
-            $definitions[] = [$className, $classDefinitions];
-        }
-
-        foreach ($ownerName === null ? $reflector->getMethods() : self::readDeepMembers($reflector, $ownerName, 'getMethods') as $method) {
-            self::appendMetadataDefinitions($definitions, $className . '::' . $method->getName() . '()', $method, $name);
-        }
-
-        foreach ($ownerName === null ? $reflector->getProperties() : self::readDeepMembers($reflector, $ownerName, 'getProperties') as $property) {
-            self::appendMetadataDefinitions($definitions, $className . '::$' . $property->getName(), $property, $name);
-
-            foreach ($property->getHooks() as $hook) {
-                self::appendMetadataDefinitions($definitions, $className . '::' . $hook->getName() . '()', $hook, $name);
-            }
-        }
-
-        foreach ($ownerName === null ? $reflector->getReflectionConstants() : self::readDeepMembers($reflector, $ownerName, 'getReflectionConstants') as $constant) {
-            self::appendMetadataDefinitions($definitions, $className . '::' . $constant->getName(), $constant, $name);
-        }
-
-        $result = [];
-        foreach ($definitions as [$path, $attributes]) {
-            $result[$path] = self::instantiateMetadata($attributes);
-        }
-
-        return $result;
+        $index = $reflector instanceof CachedClassReflection
+            ? (self::$indexes[$reflector] ?? self::createIndex($reflector))
+            : null;
+        return (self::$metadata ??= self::loadMetadata())->getDeepMetadata($reflector, $name, $index);
     }
 
     /**
@@ -321,44 +190,12 @@ final class Reflection
     public static function getFirstDeepMetadata(ReflectionClass $reflector, string $name): ?object
     {
         if ($reflector instanceof CachedClassReflection) {
+            $index = self::$indexes[$reflector] ?? self::createIndex($reflector);
             /** @var T|null */
-            return DeepMetadataIndex::for($reflector)->first($reflector, $name)?->newInstance();
+            return $index->first($reflector, $name)?->newInstance();
         }
 
-        [, $reflector, $classDefinitions, $ownerName] = self::deepClassDefinitions($reflector, $name);
-        if ($classDefinitions !== null) {
-            return $classDefinitions[0]->newInstance();
-        }
-
-        foreach ($ownerName === null ? $reflector->getMethods() : self::readDeepMembers($reflector, $ownerName, 'getMethods') as $method) {
-            $attribute = self::getFirstMetadata($method, $name);
-            if ($attribute !== null) {
-                return $attribute;
-            }
-        }
-
-        foreach ($ownerName === null ? $reflector->getProperties() : self::readDeepMembers($reflector, $ownerName, 'getProperties') as $property) {
-            $attribute = self::getFirstMetadata($property, $name);
-            if ($attribute !== null) {
-                return $attribute;
-            }
-
-            foreach ($property->getHooks() as $hook) {
-                $attribute = self::getFirstMetadata($hook, $name);
-                if ($attribute !== null) {
-                    return $attribute;
-                }
-            }
-        }
-
-        foreach ($ownerName === null ? $reflector->getReflectionConstants() : self::readDeepMembers($reflector, $ownerName, 'getReflectionConstants') as $constant) {
-            $attribute = self::getFirstMetadata($constant, $name);
-            if ($attribute !== null) {
-                return $attribute;
-            }
-        }
-
-        return null;
+        return (self::$metadata ??= self::loadMetadata())->getFirstDeepMetadata($reflector, $name);
     }
 
     /**
@@ -368,307 +205,29 @@ final class Reflection
     public static function hasDeepMetadata(ReflectionClass $reflector, string $name): bool
     {
         if ($reflector instanceof CachedClassReflection) {
-            return DeepMetadataIndex::for($reflector)->first($reflector, $name) !== null;
+            $index = self::$indexes[$reflector] ?? self::createIndex($reflector);
+            return $index->first($reflector, $name) !== null;
         }
 
-        [, $reflector, $classDefinitions, $ownerName] = self::deepClassDefinitions($reflector, $name);
-        if ($classDefinitions !== null) {
-            return true;
-        }
+        return (self::$metadata ??= self::loadMetadata())->hasDeepMetadata($reflector, $name);
+    }
 
-        foreach ($ownerName === null ? $reflector->getMethods() : self::readDeepMembers($reflector, $ownerName, 'getMethods') as $method) {
-            if (self::hasMetadata($method, $name)) {
-                return true;
-            }
-        }
-
-        foreach ($ownerName === null ? $reflector->getProperties() : self::readDeepMembers($reflector, $ownerName, 'getProperties') as $property) {
-            if (self::hasMetadata($property, $name)) {
-                return true;
-            }
-
-            foreach ($property->getHooks() as $hook) {
-                if (self::hasMetadata($hook, $name)) {
-                    return true;
-                }
-            }
-        }
-
-        foreach ($ownerName === null ? $reflector->getReflectionConstants() : self::readDeepMembers($reflector, $ownerName, 'getReflectionConstants') as $constant) {
-            if (self::hasMetadata($constant, $name)) {
-                return true;
-            }
-        }
-
-        return false;
+    /** @param CachedClassReflection<covariant object> $reflector */
+    private static function createIndex(CachedClassReflection $reflector): DeepMetadataIndex
+    {
+        static $loaded = require_once __DIR__ . '/Internal/DeepMetadataIndex.php';
+        self::$indexes ??= new WeakMap();
+        return self::$indexes[$reflector] = new DeepMetadataIndex();
     }
 
     public static function clearReflectors(): void
     {
         self::$classes = [];
-        self::$functions = [];
-        self::$methods = [];
-        self::$closures = null;
         self::$objects = null;
+        // An autoloader can clear and repopulate these caches mid-lookup.
+        // Keep the owner shared with the suspended lookup.
+        self::$callables?->clear();
         self::$metadata = null;
-        NativeReflector::clear();
-        DeepMetadataIndex::clear();
-    }
-
-    /**
-     * @template T of object
-     * @param ReflectionClass<covariant object> $reflector
-     * @param class-string<T>|null $name
-     * @return array{class-string, ReflectionClass<covariant object>, list<ReflectionAttribute<T>>|null, class-string|null}
-     */
-    private static function deepClassDefinitions(ReflectionClass $reflector, ?string $name): array
-    {
-        $ownerName = match ($reflector::class) {
-            ReflectionClass::class, ReflectionObject::class, CachedClassReflection::class, CachedObjectReflection::class => null,
-            default => NativeReflector::className($reflector),
-        };
-        $className = $reflector->getName();
-        // Read the path offered by the caller and keep the native declaration selected at entry.
-        if ($ownerName !== null && NativeReflector::className($reflector) !== $ownerName) {
-            $reflector = new ReflectionClass($ownerName);
-            $ownerName = null;
-        }
-
-        $definitions = self::metadataDefinitions($reflector, $name);
-        // Custom attribute readers may retarget the borrowed reflector during a read.
-        if ($ownerName !== null && NativeReflector::className($reflector) !== $ownerName) {
-            $reflector = new ReflectionClass($ownerName);
-            $ownerName = null;
-            $definitions = self::metadataDefinitions($reflector, $name);
-        }
-        if ($reflector::class === ReflectionObject::class) {
-            // Reading properties can initialize the reflected object.
-            $ownerName = $className;
-        }
-
-        /** @var list<ReflectionAttribute<T>>|null $definitions */
-        return [$className, $reflector, $definitions, $ownerName];
-    }
-
-    /**
-     * @param ReflectionClass<covariant object> $reflector
-     * @param class-string $ownerName
-     * @param 'getMethods'|'getProperties'|'getReflectionConstants' $query
-     * @return ($query is 'getMethods' ? list<ReflectionMethod> : ($query is 'getProperties' ? list<ReflectionProperty> : list<ReflectionClassConstant>))
-     */
-    private static function readDeepMembers(ReflectionClass $reflector, string $ownerName, string $query): array
-    {
-        if (NativeReflector::className($reflector) === $ownerName) {
-            $members = $reflector->$query();
-            if (NativeReflector::className($reflector) === $ownerName) {
-                return $members;
-            }
-        }
-
-        return new ReflectionClass($ownerName)->$query();
-    }
-
-    /**
-     * @param ReflectionFunctionAbstract|ReflectionClass<covariant object>|ReflectionParameter|ReflectionClassConstant|ReflectionConstant|ReflectionProperty $reflector
-     * @return list<ReflectionAttribute<object>>|null
-     */
-    private static function metadataDefinitions(
-        ReflectionFunctionAbstract|ReflectionClass|ReflectionParameter|ReflectionClassConstant|ReflectionConstant|ReflectionProperty $reflector,
-        ?string $name,
-    ): ?array {
-        if (!$reflector instanceof CachedClassReflection
-            && !$reflector instanceof CachedFunctionReflection
-            && !$reflector instanceof CachedMethodReflection
-            && !$reflector instanceof CachedObjectReflection
-        ) {
-            $definitions = self::attributeDefinitions($reflector, $name);
-            return $definitions === [] ? null : $definitions;
-        }
-
-        $cache = self::$metadata ??= new WeakMap();
-        $key = $name === null ? 'all' : 'name:' . strtolower($name);
-        $byName = $cache[$reflector] ?? [];
-
-        if (array_key_exists($key, $byName)) {
-            return $byName[$key];
-        }
-
-        $definitions = self::attributeDefinitions($reflector, $name);
-        if ($definitions === [] && $name !== null && count($byName) >= self::METADATA_MISS_CACHE_LIMIT) {
-            // Only observed definitions and a bounded set of misses belong in this cache.
-            return null;
-        }
-        $byName[$key] = $definitions === [] ? null : $definitions;
-        $cache[$reflector] = $byName;
-
-        return $byName[$key];
-    }
-
-    /**
-     * @param ReflectionFunctionAbstract|ReflectionClass<covariant object>|ReflectionParameter|ReflectionClassConstant|ReflectionConstant|ReflectionProperty $reflector
-     * @return list<ReflectionAttribute<object>>
-     */
-    private static function attributeDefinitions(
-        ReflectionFunctionAbstract|ReflectionClass|ReflectionParameter|ReflectionClassConstant|ReflectionConstant|ReflectionProperty $reflector,
-        ?string $name,
-    ): array {
-        if (!$reflector instanceof ReflectionConstant) {
-            /** @var list<ReflectionAttribute<object>> */
-            return $reflector->getAttributes($name);
-        }
-
-        $method = self::constantAttributeMethod();
-        if (!method_exists($reflector, $method)) {
-            return [];
-        }
-
-        /** @var list<ReflectionAttribute<object>> $attributes */
-        $attributes = new ReflectionMethod($reflector, $method)->invoke($reflector, $name);
-
-        return $attributes;
-    }
-
-    /**
-     * @template T of object
-     * @param list<array{string, list<ReflectionAttribute<T>>}> $result
-     * @param-out list<array{string, list<ReflectionAttribute<T>>}> $result
-     * @param ReflectionFunctionAbstract|ReflectionClass<covariant object>|ReflectionParameter|ReflectionClassConstant|ReflectionProperty $reflector
-     * @param class-string<T>|null $name
-     */
-    private static function appendMetadataDefinitions(
-        array &$result,
-        string $path,
-        ReflectionFunctionAbstract|ReflectionClass|ReflectionParameter|ReflectionClassConstant|ReflectionProperty $reflector,
-        ?string $name,
-    ): void {
-        /** @var list<ReflectionAttribute<T>>|null $definitions */
-        $definitions = self::metadataDefinitions($reflector, $name);
-        if ($definitions !== null) {
-            $result[] = [$path, $definitions];
-        }
-    }
-
-    /**
-     * @template T of object
-     * @param list<ReflectionAttribute<T>> $definitions
-     * @return list<T>
-     */
-    private static function instantiateMetadata(array $definitions): array
-    {
-        $instances = [];
-        foreach ($definitions as $definition) {
-            $instances[] = $definition->newInstance();
-        }
-
-        return $instances;
-    }
-
-    private static function constantAttributeMethod(): string
-    {
-        return 'getAttributes';
-    }
-
-    /** @param array<array-key, mixed> $callable */
-    private static function qualifiedMethod(array $callable, bool $staticOwner, bool $cached): ?ReflectionFunction
-    {
-        // The detached pair has already passed the native probe. A second
-        // callable parameter check would emit duplicate deprecation diagnostics.
-        // Native capture preserves which ancestor and called scope PHP selected.
-        $closure = capture_callable($callable, deferAbstractDispatch: false);
-        if ($closure === null) {
-            return null;
-        }
-        if ($closure === $callable[0]) {
-            return self::closure($closure, $cached);
-        }
-
-        $reflection = $cached ? new CachedFunctionReflection($closure) : new ReflectionFunction($closure);
-        if (CallableInspector::isMagicClosure($reflection)) {
-            return null;
-        }
-        $scope = $reflection->getClosureScopeClass();
-        if ($scope === null || self::method($scope->getName(), $reflection->getName(), $cached, staticOwner: $staticOwner) === null) {
-            return null;
-        }
-        return $reflection;
-    }
-
-    private static function closure(Closure $closure, bool $cached): ?ReflectionFunction
-    {
-        if (!$cached) {
-            $reflection = new ReflectionFunction($closure);
-            return CallableInspector::isMagicClosure($reflection) ? null : $reflection;
-        }
-        $cache = self::$closures ??= new WeakMap();
-        $reflection = ($cache[$closure] ?? null)?->get();
-        if ($reflection === null) {
-            $reflection = new CachedFunctionReflection($closure);
-            if (CallableInspector::isMagicClosure($reflection)) {
-                return null;
-            }
-            $cache[$closure] = WeakReference::create($reflection);
-        }
-        return $reflection;
-    }
-
-    /**
-     * The object is already known to be callable. PHP also permits direct
-     * invocation of __invoke declarations that are not public.
-     */
-    private static function invokable(object $object, bool $cached): ReflectionMethod
-    {
-        $class = $object::class;
-        if (!$cached) {
-            return new ReflectionMethod($class, '__invoke');
-        }
-
-        // Share the same declaration cache with explicit method pairs.
-        return self::$methods[strtolower($class) . '::__invoke'] ??= new CachedMethodReflection($class, '__invoke');
-    }
-
-    /** Validate visibility and dispatch for an explicit method route. */
-    private static function method(string $class, string $method, bool $cached, bool $staticOwner): ?ReflectionMethod
-    {
-        if ($cached) {
-            $key = strtolower((str_starts_with($class, '\\') ? substr($class, 1) : $class) . '::' . $method);
-            $reflection = self::$methods[$key] ?? null;
-            if ($reflection !== null) {
-                if ($reflection->isPublic() && (!$staticOwner || $reflection->isStatic())) {
-                    return $reflection;
-                }
-                return null;
-            }
-        }
-
-        if (!method_exists($class, $method)) {
-            return null;
-        }
-
-        $reflection = $cached ? new CachedMethodReflection($class, $method) : new ReflectionMethod($class, $method);
-        if (!$reflection->isPublic() || ($staticOwner && !$reflection->isStatic())) {
-            return null;
-        }
-
-        return $cached ? (self::$methods[$key] ??= $reflection) : $reflection;
-    }
-
-    /** @param callable $callable */
-    private static function noConcreteSignature(mixed $callable): UnreflectableCallable
-    {
-        $name = match (true) {
-            is_string($callable) => $callable,
-            is_array($callable) => (is_object($callable[0]) ? $callable[0]::class : (string) $callable[0]) . '::' . $callable[1],
-            default => get_debug_type($callable),
-        };
-
-        return new UnreflectableCallable(sprintf(
-            'Callable %s is resolved through magic dispatch and has no concrete signature to reflect.',
-            $name,
-        ));
-    }
-
-    private static function functionKey(string $function): string
-    {
-        return strtolower(ltrim($function, '\\'));
+        self::$indexes = null;
     }
 }

@@ -6,7 +6,6 @@ namespace Componenta\Reflection\Internal;
 
 use Generator;
 use ReflectionAttribute;
-use WeakMap;
 
 use function array_key_exists;
 use function strtolower;
@@ -23,9 +22,6 @@ final class DeepMetadataIndex
 {
     private const int MISS_LIMIT = 16;
 
-    /** @var WeakMap<CachedClassReflection<covariant object>, self>|null */
-    private static ?WeakMap $indexes = null;
-
     /** @var list<Entry>|null */
     private ?array $all = null;
 
@@ -36,20 +32,6 @@ final class DeepMetadataIndex
     private array $first = [];
 
     private int $misses = 0;
-
-    private function __construct() {}
-
-    /** @param CachedClassReflection<covariant object> $reflector */
-    public static function for(CachedClassReflection $reflector): self
-    {
-        $indexes = self::$indexes ??= new WeakMap();
-        return $indexes[$reflector] ??= new self();
-    }
-
-    public static function clear(): void
-    {
-        self::$indexes = null;
-    }
 
     /**
      * Short lookups keep their original short-circuit behavior until the full

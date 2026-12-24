@@ -160,7 +160,7 @@ test('short deep lookups promote to a bounded declaration index and release an o
     Reflection::clearReflectors();
     $cached = new \Componenta\Reflection\Internal\CachedClassReflection(Subject::class);
     $weak = WeakReference::create($cached);
-    $indexProperty = new \ReflectionProperty(\Componenta\Reflection\Internal\DeepMetadataIndex::class, 'indexes');
+    $indexProperty = new \ReflectionProperty(Reflection::class, 'indexes');
     for ($i = 0; $i < 16; ++$i) {
         expect(Reflection::hasDeepMetadata($cached, 'MissingShortFlag' . $i))->toBeFalse();
     }

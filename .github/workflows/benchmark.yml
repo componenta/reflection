@@ -60,6 +60,12 @@ jobs:
           php benchmarks/type-contract.php . > /tmp/reflection-type-current.json
           diff -u /tmp/reflection-type-baseline.json /tmp/reflection-type-current.json
           php -r 'printf("Equivalent type observations: %d\n", count(json_decode(file_get_contents("/tmp/reflection-type-current.json"), true, flags: JSON_THROW_ON_ERROR)));'
+      - name: Sample Composer startup once per version
+        run: |
+          echo "Baseline startup"
+          php -d opcache.enable_cli=0 benchmarks/startup.php .benchmark-baseline
+          echo "Current startup"
+          php -d opcache.enable_cli=0 benchmarks/startup.php .
       - name: Compare public APIs
         run: |
           echo "Baseline: $(git -C .benchmark-baseline rev-parse HEAD)"
@@ -85,6 +91,6 @@ jobs:
       - name: Measure reflection cache memory
         run: |
           echo "Baseline memory"
-          php benchmarks/cache-memory.php .benchmark-baseline
+          php .benchmark-baseline/benchmarks/cache-memory.php .benchmark-baseline
           echo "Current memory"
           php benchmarks/cache-memory.php .

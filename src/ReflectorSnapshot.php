@@ -16,6 +16,9 @@ use ReflectionProperty;
 
 use function str_starts_with;
 
+// Subclass readers must be available before inspecting a borrowed reflector.
+require_once __DIR__ . '/Internal/NativeReflector.php';
+
 /**
  * Reconstruct native declaration reflectors without sharing caller-owned handles.
  * This is not a general clone of a reflector or its instance-specific metadata.
@@ -50,13 +53,14 @@ final class ReflectorSnapshot
         ReflectionMethod $source,
         ?ReflectionClass $lookupClass = null,
     ): ?ReflectionMethod {
-        if ($source::class === ReflectionMethod::class && isset($source->class, $source->name)) {
+        $native = $source::class === ReflectionMethod::class || $source instanceof Internal\CachedMethodReflection;
+        if ($native && isset($source->class, $source->name)) {
             $owner = $source->class;
             $name = $source->name;
         } else {
-            [$owner, $name] = self::member($source);
+            [$owner, $name] = NativeReflector::member($source);
         }
-        if ($source::class === ReflectionMethod::class
+        if ($native
             ? ($source->isClosure() || ($owner === Closure::class && strcasecmp($name, '__invoke') === 0))
             : self::isInstanceSpecificMethod($source, $owner, $name)
         ) {
@@ -90,11 +94,11 @@ final class ReflectorSnapshot
         if ($source::class === ReflectionProperty::class && isset($source->class, $source->name)) {
             return $source->isDefault() ? new ReflectionProperty($source->class, $source->name) : null;
         }
-        if (!self::isDeclaredProperty($source)) {
+        if (!NativeReflector::isDeclaredProperty($source)) {
             return null;
         }
 
-        [$owner, $name] = self::member($source);
+        [$owner, $name] = NativeReflector::member($source);
         return new ReflectionProperty($owner, $name);
     }
 
@@ -110,7 +114,7 @@ final class ReflectorSnapshot
             $function = $source->getDeclaringFunction();
             $position = $source->getPosition();
         } else {
-            [$function, $position] = self::parameter($source);
+            [$function, $position] = NativeReflector::parameter($source);
         }
 
         // A single parameter constructor avoids allocating every sibling in a
@@ -156,32 +160,34 @@ final class ReflectorSnapshot
                 return $first->getPosition() === $second->getPosition()
                     && self::sameFunction($first->getDeclaringFunction(), $second->getDeclaringFunction());
             }
-            [$left, $leftPosition] = self::parameter($first);
-            [$right, $rightPosition] = self::parameter($second);
+            [$left, $leftPosition] = NativeReflector::parameter($first);
+            [$right, $rightPosition] = NativeReflector::parameter($second);
             return $leftPosition === $rightPosition && self::sameFunction($left, $right);
         }
 
         if ($first instanceof ReflectionMethod && $second instanceof ReflectionMethod) {
-            if ($first::class === ReflectionMethod::class && $second::class === ReflectionMethod::class) {
+            if (($first::class === ReflectionMethod::class || $first instanceof Internal\CachedMethodReflection)
+                && ($second::class === ReflectionMethod::class || $second instanceof Internal\CachedMethodReflection)
+            ) {
                 return self::sameNativeMethod($first, $second);
             }
-            [$left, $leftName] = self::member($first);
-            [$right, $rightName] = self::member($second);
+            [$left, $leftName] = NativeReflector::member($first);
+            [$right, $rightName] = NativeReflector::member($second);
             return !self::isInstanceSpecificMethod($first, $left, $leftName)
                 && !self::isInstanceSpecificMethod($second, $right, $rightName)
                 && $leftName === $rightName && $left === $right;
         }
 
         if ($first instanceof ReflectionProperty && $second instanceof ReflectionProperty
-            && self::isDeclaredProperty($first) && self::isDeclaredProperty($second)
+            && NativeReflector::isDeclaredProperty($first) && NativeReflector::isDeclaredProperty($second)
         ) {
             if ($first::class === ReflectionProperty::class && $second::class === ReflectionProperty::class) {
                 return ($first->class ?? $first->getDeclaringClass()->getName())
                     === ($second->class ?? $second->getDeclaringClass()->getName())
                     && ($first->name ?? $first->getName()) === ($second->name ?? $second->getName());
             }
-            [$left, $leftName] = self::member($first);
-            [$right, $rightName] = self::member($second);
+            [$left, $leftName] = NativeReflector::member($first);
+            [$right, $rightName] = NativeReflector::member($second);
             return $leftName === $rightName && $left === $right;
         }
 
@@ -226,44 +232,5 @@ final class ReflectorSnapshot
         }
 
         return $first->getName() === $second->getName();
-    }
-
-    /** @return array{ReflectionFunctionAbstract, int} */
-    private static function parameter(ReflectionParameter $source): array
-    {
-        if ($source::class === ReflectionParameter::class) {
-            return [$source->getDeclaringFunction(), $source->getPosition()];
-        }
-
-        /** @var ReflectionFunctionAbstract $function */
-        $function = NativeReflector::read($source, ReflectionParameter::class, 'getDeclaringFunction');
-        /** @var int $position */
-        $position = NativeReflector::read($source, ReflectionParameter::class, 'getPosition');
-        return [$function, $position];
-    }
-
-    /** @return array{class-string, string} */
-    private static function member(ReflectionMethod|ReflectionProperty $source): array
-    {
-        $base = $source instanceof ReflectionMethod ? ReflectionMethod::class : ReflectionProperty::class;
-        if ($source::class === $base) {
-            return [
-                $source->class ?? $source->getDeclaringClass()->getName(),
-                $source->name ?? $source->getName(),
-            ];
-        }
-
-        /** @var ReflectionClass<object> $owner */
-        $owner = NativeReflector::read($source, $base, 'getDeclaringClass');
-        /** @var string $name */
-        $name = NativeReflector::read($source, $base, 'getName');
-        return [$owner->getName(), $name];
-    }
-
-    private static function isDeclaredProperty(ReflectionProperty $source): bool
-    {
-        return $source::class === ReflectionProperty::class
-            ? $source->isDefault()
-            : NativeReflector::read($source, ReflectionProperty::class, 'isDefault') === true;
     }
 }

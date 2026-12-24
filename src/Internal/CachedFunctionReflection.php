@@ -7,6 +7,8 @@ namespace Componenta\Reflection\Internal;
 use Closure;
 use ReflectionFunction;
 
+require_once __DIR__ . '/ReflectorInitialization.php';
+
 /** @internal */
 final class CachedFunctionReflection extends ReflectionFunction
 {

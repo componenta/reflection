@@ -16,25 +16,33 @@ require __DIR__ . '/structural-fixtures.php';
 $parameter = new ReflectionParameter(static fn ((A&B)|(A&C)|null $value) => null, 0);
 $both = new Both();
 ReflectionType::match($parameter->getType(), $both, true);
+ReflectionType::getTypeNames($parameter->getType());
 Reflection::getDeepMetadata(Reflection::class(Large::class));
 Reflection::clearReflectors();
 gc_collect_cycles();
 
 $types = [];
 for ($i = 0; $i < 4096; ++$i) {
-    $types[] = $parameter->getType();
+    $type = $parameter->getType();
+    // Prime the native GC root buffer for the same set of union members.
+    $type->getTypes();
+    $types[] = $type;
 }
+unset($type);
 $weak = WeakReference::create($types[0]);
+gc_collect_cycles();
 $start = memory_get_usage(false);
 foreach ($types as $type) {
     ReflectionType::match($type, $both, true);
     ReflectionType::getTypeNames($type);
 }
 unset($type);
-printf("structure.4096_retained_type_cache %d bytes\n", memory_get_usage(false) - $start);
+$retained = memory_get_usage(false) - $start;
 Reflection::clearReflectors();
 gc_collect_cycles();
-printf("structure.after_clear_with_types %d bytes\n", memory_get_usage(false) - $start);
+$cleared = memory_get_usage(false) - $start;
+printf("structure.4096_retained_type_cache %d bytes\n", $retained);
+printf("structure.after_clear_with_types %d bytes\n", $cleared);
 unset($types);
 gc_collect_cycles();
 if ($weak->get() !== null) {

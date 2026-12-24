@@ -42,6 +42,14 @@ $class = new ReflectionClass(Target::class);
 $classCopy = new ReflectionClass(Target::class);
 $method = new ReflectionMethod(Target::class, 'handle');
 $methodCopy = new ReflectionMethod(ParentTarget::class, 'handle');
+$cachedMethod = Reflection::callable($ordinary);
+$derivedMethod = new class(Target::class, 'handle') extends ReflectionMethod {};
+foreach ([$cachedMethod, $derivedMethod] as $source) {
+    $snapshot = ReflectorSnapshot::methodDeclaration($source);
+    if ($snapshot === null || $snapshot === $source || !ReflectorSnapshot::sameDeclaration($snapshot, $method)) {
+        throw new \RuntimeException('Expected an independent copy of the inherited method.');
+    }
+}
 $property = new ReflectionProperty(Target::class, 'property');
 $propertyCopy = new ReflectionProperty(ParentTarget::class, 'property');
 $parameter = $method->getParameters()[0];
@@ -79,10 +87,14 @@ $cases = [
     'classify.closure_method' => static fn () => CallableInspector::isClosureDeclaration($closureMethod),
     'same.class' => static fn () => ReflectorSnapshot::sameDeclaration($class, $classCopy),
     'same.method' => static fn () => ReflectorSnapshot::sameDeclaration($method, $methodCopy),
+    'same.cached_method' => static fn () => ReflectorSnapshot::sameDeclaration($cachedMethod, $cachedMethod),
+    'same.derived_method' => static fn () => ReflectorSnapshot::sameDeclaration($derivedMethod, $derivedMethod),
     'same.property' => static fn () => ReflectorSnapshot::sameDeclaration($property, $propertyCopy),
     'same.parameter' => static fn () => ReflectorSnapshot::sameDeclaration($parameter, $parameterCopy),
     'snapshot.class' => static fn () => ReflectorSnapshot::classDeclaration($class),
     'snapshot.method' => static fn () => ReflectorSnapshot::methodDeclaration($method),
+    'snapshot.cached_method' => static fn () => ReflectorSnapshot::methodDeclaration($cachedMethod),
+    'snapshot.derived_method' => static fn () => ReflectorSnapshot::methodDeclaration($derivedMethod),
     'snapshot.property' => static fn () => ReflectorSnapshot::propertyDeclaration($property),
     'snapshot.parameter' => static fn () => ReflectorSnapshot::parameterDeclaration($parameter),
     'snapshot.wide_parameter' => static fn () => ReflectorSnapshot::parameterDeclaration($wideParameters[7]),

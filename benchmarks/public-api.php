@@ -61,6 +61,8 @@ $cases = [
     'class.warm' => static fn () => Reflection::class(Subject::class),
     'type.match_callable' => static fn () => ReflectionType::match($callableType, $pair, strict: true),
     'type.coerce_callable' => static fn () => ReflectionType::coerce($callableType, $pair),
+    'metadata.all' => static fn () => Reflection::getMetadata($classHandle),
+    'metadata.named' => static fn () => Reflection::getMetadata($classHandle, Label::class),
     'metadata.first' => static fn () => Reflection::getFirstMetadata($classHandle, Label::class),
     'metadata.has' => static fn () => Reflection::hasMetadata($classHandle, Label::class),
     'metadata.deep' => static fn () => Reflection::getDeepMetadata($classHandle, Label::class),
@@ -71,6 +73,14 @@ $cases = [
     'class.cold_reset' => static function () {
         Reflection::clearReflectors();
         return Reflection::class(Subject::class);
+    },
+    'clear.repeated' => static fn () => Reflection::clearReflectors(),
+    'clear.mixed' => static function () use ($pair) {
+        Reflection::clearReflectors();
+        $class = Reflection::class(Subject::class);
+        Reflection::callable('strlen');
+        Reflection::callable($pair);
+        return Reflection::hasDeepMetadata($class, Label::class) && Reflection::hasMetadata($class, Label::class);
     },
 ];
 

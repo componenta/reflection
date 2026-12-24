@@ -6,22 +6,29 @@ namespace Componenta\Reflection;
 
 use Closure;
 use Componenta\Reflection\Internal\NativeReflector;
-use ReflectionClass;
 use ReflectionFunction;
 use ReflectionFunctionAbstract;
 use ReflectionMethod;
+
+use function class_exists;
+use function strcasecmp;
 use function Componenta\Reflection\Internal\capture_callable;
 use function Componenta\Reflection\Internal\inspect_callable;
 
-/** Native callable inspection without container resolution or invocation. */
+/* Native callable inspection without container resolution or invocation. */
 final class CallableInspector
 {
+    private static bool $functionsLoaded = false;
+
     private function __construct() {}
 
+    private static function loadFunctions(): void
+    {
+        require_once __DIR__ . '/Internal/CallableFunctions.php';
+        self::$functionsLoaded = true;
+    }
+
     /**
-     * Detach top-level reference cells before application autoload can change a route.
-     * Preserves keys, order, nested values and object identity.
-     *
      * @template TKey of array-key
      * @template TValue
      * @param array<TKey, TValue> $value
@@ -29,6 +36,7 @@ final class CallableInspector
      */
     public static function snapshot(array $value): array
     {
+        // Detach top-level references before autoload can change a route.
         $copy = [];
         foreach ($value as $key => $item) {
             $copy[$key] = $item;
@@ -36,29 +44,34 @@ final class CallableInspector
         return $copy;
     }
 
-    /**
-     * Return the validated route, or null for a native miss.
-     * The mixed native return avoids a second PHP callable type check.
-     * Application autoloader exceptions are never converted to misses.
-     * Native qualified pairs can require capture before direct invocation.
-     * Set allowDeprecatedForms to false to reject them before native diagnostics.
-     *
-     * @return callable|null
-     */
+    /** @return callable|null */
     public static function tryInspect(
         mixed $value,
         bool $deferAbstractDispatch = true,
         bool $allowDeprecatedForms = true,
     ): mixed {
-        return $value instanceof Closure ? $value : inspect_callable($value, $deferAbstractDispatch, $allowDeprecatedForms);
+        // A callable return type would validate the route a second time.
+        if ($value instanceof Closure) {
+            return $value;
+        }
+        if (!self::$functionsLoaded) {
+            self::loadFunctions();
+        }
+        return inspect_callable($value, $deferAbstractDispatch, $allowDeprecatedForms);
     }
 
     public static function isCallable(mixed $value, bool $allowDeprecatedForms = true): bool
     {
-        return $value instanceof Closure || inspect_callable($value, allowDeprecatedForms: $allowDeprecatedForms) !== null;
+        if ($value instanceof Closure) {
+            return true;
+        }
+        if (!self::$functionsLoaded) {
+            self::loadFunctions();
+        }
+        return inspect_callable($value, allowDeprecatedForms: $allowDeprecatedForms) !== null;
     }
 
-    /**
+    /*
      * Capture the selected native callable without granting library class scope.
      * Native qualified forms retain PHP's behavior, including deprecation diagnostics,
      * unless explicitly rejected with allowDeprecatedForms: false.
@@ -69,34 +82,36 @@ final class CallableInspector
         bool $deferAbstractDispatch = true,
         bool $allowDeprecatedForms = true,
     ): ?Closure {
-        return $value instanceof Closure ? $value : capture_callable($value, $deferAbstractDispatch, $allowDeprecatedForms);
+        if ($value instanceof Closure) {
+            return $value;
+        }
+        if (!self::$functionsLoaded) {
+            self::loadFunctions();
+        }
+        return capture_callable($value, $deferAbstractDispatch, $allowDeprecatedForms);
     }
 
-    /** A captured magic route has no concrete callable declaration to inspect. */
+    /* A captured magic route has no concrete callable declaration to inspect. */
     public static function isMagicClosure(ReflectionFunctionAbstract $reflection): bool
     {
-        if (!$reflection instanceof ReflectionFunction) {
-            return false;
-        }
-
-        if ($reflection::class === ReflectionFunction::class
-            || $reflection::class === Internal\CachedFunctionReflection::class
-        ) {
+        $type = $reflection::class;
+        if ($type === ReflectionFunction::class || $type === Internal\CachedFunctionReflection::class) {
             if (!$reflection->isInternal() || ($scope = $reflection->getClosureScopeClass()) === null) {
                 return false;
             }
             $name = $reflection->getName();
         } else {
-            if (NativeReflector::read($reflection, ReflectionFunctionAbstract::class, 'isInternal') !== true) {
+            if (!$reflection instanceof ReflectionFunction) {
                 return false;
             }
-            /** @var ReflectionClass<object>|null $scope */
-            $scope = NativeReflector::read($reflection, ReflectionFunctionAbstract::class, 'getClosureScopeClass');
-            if ($scope === null) {
+            if (!class_exists(NativeReflector::class, false)) {
+                require_once __DIR__ . '/Internal/NativeReflector.php';
+            }
+            $route = NativeReflector::closureScope($reflection);
+            if ($route === null) {
                 return false;
             }
-            /** @var string $name */
-            $name = NativeReflector::read($reflection, ReflectionFunctionAbstract::class, 'getName');
+            [$scope, $name] = $route;
         }
         if (!$scope->hasMethod($name)) {
             return true;
@@ -106,7 +121,7 @@ final class CallableInspector
         return !$method->isInternal() || $method->getDeclaringClass()->getName() !== $scope->getName();
     }
 
-    /** Includes the instance-specific native Closure::__invoke reflector. */
+    /* Includes the instance-specific native Closure::__invoke reflector. */
     public static function isClosureDeclaration(ReflectionFunctionAbstract $reflection): bool
     {
         $type = $reflection::class;
@@ -121,18 +136,9 @@ final class CallableInspector
                     && strcasecmp($reflection->name ?? $reflection->getName(), '__invoke') === 0);
         }
 
-        if (NativeReflector::read($reflection, ReflectionFunctionAbstract::class, 'isClosure') === true) {
-            return true;
+        if (!class_exists(NativeReflector::class, false)) {
+            require_once __DIR__ . '/Internal/NativeReflector.php';
         }
-        if (!$reflection instanceof ReflectionMethod) {
-            return false;
-        }
-
-        /** @var ReflectionClass<object> $owner */
-        $owner = NativeReflector::read($reflection, ReflectionMethod::class, 'getDeclaringClass');
-        /** @var string $name */
-        $name = NativeReflector::read($reflection, ReflectionFunctionAbstract::class, 'getName');
-
-        return $owner->getName() === Closure::class && strcasecmp($name, '__invoke') === 0;
+        return NativeReflector::isClosureDeclaration($reflection);
     }
 }

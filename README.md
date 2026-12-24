@@ -5,7 +5,7 @@ Reflection utilities for PHP 8.4+.
 ## Installation
 
 ```bash
-composer require componenta/reflection:^3.1
+composer require componenta/reflection:^3.1.2
 ```
 
 ## Reflection
@@ -39,7 +39,7 @@ $first = Reflection::getFirstMetadata($class, PermissionPolicy::class);
 $has = Reflection::hasMetadata($class, PermissionPolicy::class);
 ```
 
-Attribute definitions are cached for reflectors supplied by this library. For a caller-supplied reflector, metadata follows its current declaration. Attribute instances are created fresh for each read. `hasMetadata()` does not instantiate attributes.
+`getMetadata()` and `getFirstMetadata()` cache definitions for reflectors supplied by this library. Each read creates fresh attribute instances. For a caller-supplied reflector, metadata follows its current declaration. `hasMetadata()` checks the declaration directly without instantiating attributes or caching misses.
 
 Supported reflectors include functions, methods, classes, parameters, properties, class constants and global constants. Global constant attributes are available on PHP 8.5+.
 
@@ -86,7 +86,7 @@ ReflectionType::match($type, $value, scope: $declaringClass);
 ReflectionType::getTypeNames($type, scope: $declaringClass);
 ```
 
-For relative types declared in a trait, use the consuming class as the scope.
+For relative types declared in a trait, use the consuming class as the scope. The keywords are case-insensitive, including spellings such as `Self` and `PARENT`.
 
 `ReflectionType::toString()` returns PHP's native string representation of the reflected type.
 
@@ -100,7 +100,7 @@ if (ReflectionType::canCoerce($type, $value)) {
 
 Coercion is limited to reflected PHP types. Union coercion succeeds only when the value already matches a branch or exactly one branch is coercible. Ambiguous conversions are rejected. Union checks accept a matching ordinary member before trying callable resolution.
 
-When checking a callable array, type inspection selects its owner and method before resolving the callable. Coercion through the `callable` branch returns this validated pair.
+For callable arrays, `match()`, `canCoerce()` and `coerce()` select the owner and method before autoloading the scope or calling overridden type readers. The `callable` branch returns the validated pair. A matching `array` branch preserves the original references.
 
 Integer coercion truncates finite values toward zero after checking the platform integer range. Decimal and scientific strings are checked and converted without rounding through a float.
 
@@ -127,6 +127,10 @@ composer check
 Tests use Pest 4. Static analysis runs with PHPStan at maximum level. CI covers PHP 8.4 and PHP 8.5.
 
 ## Native callable inspection
+
+Composer loads the public entry points `CallableInspector`, `Reflection` and `ReflectionType`. The callable and type implementations load directly from the package on first use, so application autoloaders cannot replace a referenced method before inspection. Looking up an existing object, a loaded class, a function, a closure or a concrete method uses the package's own reflector files directly. Unknown class names still use application autoloaders. Metadata caches are created on demand and released by `Reflection::clearReflectors()`.
+
+The first deep lookup on a cached class and the exception for a captured magic call also load their supporting code directly. Instantiating an attribute may still autoload its class and run its constructor. Type name queries without a scope can read the declaration before the conversion rules are loaded.
 
 `CallableInspector::tryInspect(mixed $value, bool $deferAbstractDispatch = true, bool $allowDeprecatedForms = true): mixed` returns the selected callable or `null` (`callable|null` in PHPDoc). The native return type deliberately avoids a second PHP callable validation. It detaches top-level reference slots before autoload, preserves array order and checks outside library class scope. `isCallable(mixed $value, bool $allowDeprecatedForms = true): bool` is the boolean form. `snapshot(array $value): array` detaches top-level slots without probing or autoloading. `tryCapture(mixed $value, bool $deferAbstractDispatch = true, bool $allowDeprecatedForms = true): ?Closure` captures without executing the callable; native qualified forms retain PHP diagnostics by default. Such pairs can pass the native probe but fail direct invocation; use capture for them. Pass `allowDeprecatedForms: false` to reject qualified pairs and relative owners before probing or capturing. Set `deferAbstractDispatch` to `false` to propagate native abstract-dispatch errors. Autoloader failures propagate.
 

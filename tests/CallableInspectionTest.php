@@ -64,6 +64,17 @@ function callableType(): \ReflectionType
         ?? throw new LogicException('Expected a callable type.');
 }
 
+function inspectRoute(string $operation, \ReflectionType $type, array $route, ?string $scope = null): mixed
+{
+    return match ($operation) {
+        'match' => ReflectionType::match($type, $route, strict: true, scope: $scope),
+        'canCoerce' => ReflectionType::canCoerce($type, $route, $scope),
+        'coerce' => ReflectionType::coerce($type, $route, $scope),
+    };
+}
+
+dataset('callable type operations', ['match', 'canCoerce', 'coerce']);
+
 test('reflects the owner and method selected before callable autoload', function (bool $mixedInput, string $change): void {
     $alias = __NAMESPACE__ . '\\DeferredFactory_' . bin2hex(random_bytes(5));
     $owner = $alias;
@@ -96,7 +107,7 @@ test('reflects the owner and method selected before callable autoload', function
     }
 })->with(['reflect' => true, 'callable' => false])->with(['owner', 'method']);
 
-test('uses the callable selected before autoload during type inspection and coercion', function (string $operation, bool $union, string $change): void {
+test('uses the callable selected before autoload during type inspection and coercion', function (string $operation, bool $union, string $change, bool $resolveScope): void {
     $signature = $union
         ? static fn (int|callable $value): mixed => $value
         : static fn (callable $value): mixed => $value;
@@ -120,11 +131,7 @@ test('uses the callable selected before autoload during type inspection and coer
     spl_autoload_register($autoload);
 
     try {
-        $result = match ($operation) {
-            'match' => ReflectionType::match($type, $route, strict: true),
-            'canCoerce' => ReflectionType::canCoerce($type, $route),
-            default => ReflectionType::coerce($type, $route),
-        };
+        $result = inspectRoute($operation, $type, $route, $resolveScope ? $alias : null);
         if ($operation === 'coerce') {
             expect($result)->toBe([1 => 'create', 0 => $alias])
                 ->and(is_callable($result))->toBeTrue();
@@ -135,7 +142,29 @@ test('uses the callable selected before autoload during type inspection and coer
     } finally {
         spl_autoload_unregister($autoload);
     }
-})->with(['match', 'canCoerce', 'coerce'])->with(['named' => false, 'union' => true])->with(['owner', 'method']);
+})->with('callable type operations')
+    ->with(['named' => false, 'union' => true])
+    ->with(['owner', 'method'])
+    ->with(['callable lookup' => false, 'scope lookup' => true]);
+
+test('type readers cannot replace a referenced callable while resolving a union', function (string $operation): void {
+    $method = 'create';
+    $route = [OriginalFactory::class, &$method];
+    $type = new class ($method) extends \ReflectionUnionType {
+        public function __construct(private string &$method) {}
+
+        public function getTypes(): array
+        {
+            $this->method = 'missing';
+            return [callableType(), new ReflectionParameter(static fn (int $i) => $i, 0)->getType()];
+        }
+    };
+
+    $result = inspectRoute($operation, $type, $route);
+
+    expect($route[1])->toBe('missing')
+        ->and($result)->toBe($operation === 'coerce' ? [OriginalFactory::class, 'create'] : true);
+})->with('callable type operations');
 
 test('preserves a matching array member without probing callability', function (): void {
     $class = __NAMESPACE__ . '\\DeferredArrayCallable';

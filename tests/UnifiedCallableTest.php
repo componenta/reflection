@@ -10,6 +10,7 @@ use Componenta\Reflection\Reflection;
 use Error;
 use ReflectionFunction;
 use ReflectionMethod;
+use Symfony\Component\Process\Process;
 
 final class Handler
 {
@@ -33,6 +34,300 @@ test('inspects public routes without leaking library private scope', function ()
         ->and(CallableInspector::tryCapture([AbstractDispatch::class, 'missing']))->toBeNull()
         ->and(CallableInspector::tryCapture(42))->toBeNull();
 });
+
+function inFreshProcess(string $script, string $operation = ''): mixed
+{
+    $process = new Process([PHP_BINARY, '-n', '-r', $script, dirname(__DIR__) . '/vendor/autoload.php', $operation]);
+    $process->mustRun();
+    expect($process->getErrorOutput())->toBe('');
+    return json_decode($process->getOutput(), true, flags: JSON_THROW_ON_ERROR);
+}
+
+test('the first inspection preserves the method even if every autoload changes the caller reference', function (string $operation): void {
+    $script = <<<'PHP'
+    use Componenta\Reflection\CallableInspector;
+    use Componenta\Reflection\Reflection;
+    use Componenta\Reflection\ReflectionType;
+
+    require $argv[1];
+    final class Target {
+        public static function original(): string { return 'original'; }
+        public static function replacement(): string { return 'replacement'; }
+    }
+
+    $method = 'original';
+    $route = [1 => &$method, 0 => 'DeferredTarget'];
+    spl_autoload_register(static function (string $class) use (&$method): void {
+        $method = 'replacement';
+        if ($class === 'DeferredTarget') {
+            class_alias(Target::class, $class);
+        }
+    }, prepend: true);
+    $result = match ($argv[2]) {
+        'tryInspect' => CallableInspector::tryInspect($route)(),
+        'reflect' => Reflection::reflect($route)->getName(),
+        'callable' => Reflection::callable($route)->getName(),
+        'tryCallable' => Reflection::tryCallable($route)->getName(),
+        'coerce' => ReflectionType::coerce((new ReflectionParameter(fn (callable $f) => $f, 0))->getType(), $route)(),
+    };
+    echo json_encode([$result, $route[1]], JSON_THROW_ON_ERROR);
+    PHP;
+    expect(inFreshProcess($script, $operation))->toBe(['original', 'replacement']);
+})->with(['tryInspect', 'reflect', 'callable', 'tryCallable', 'coerce']);
+
+test('the first type check accepts a loaded callable without running application autoloaders', function (string $operation): void {
+    $script = <<<'PHP'
+    use Componenta\Reflection\ReflectionType;
+
+    require $argv[1];
+    final class Target {
+        public static function run(): int { return 42; }
+    }
+
+    $type = new ReflectionParameter(static fn (int|callable $value) => $value, 0)->getType();
+    $method = 'run';
+    $route = [Target::class, &$method];
+    spl_autoload_register(static function (string $class) use (&$method): void {
+        $method = 'missing';
+        throw new LogicException("Unexpected autoload for $class");
+    }, prepend: true);
+    $result = ReflectionType::{$argv[2]}($type, $route);
+    echo json_encode([$result, $method], JSON_THROW_ON_ERROR);
+    PHP;
+    expect(inFreshProcess($script, $operation))->toBe([true, 'run']);
+})->with(['match', 'canCoerce']);
+
+function withoutApplicationAutoload(string $script, string $operation = ''): mixed
+{
+    $bootstrap = <<<'PHP'
+    use Componenta\Reflection\Reflection;
+
+    require $argv[1];
+    spl_autoload_register(static function (string $name): never {
+        throw new LogicException("Unexpected autoload for $name");
+    }, prepend: true);
+    PHP;
+    return inFreshProcess($bootstrap . "\n" . $script, $operation);
+}
+
+test('the first name query resolves a loaded parent without application autoload', function (string $operation): void {
+    $script = <<<'PHP'
+    use Componenta\Reflection\ReflectionType;
+
+    class Base {}
+    final class Target extends Base {
+        public function receive(parent $item): void {}
+    }
+    $type = (new ReflectionParameter([Target::class, 'receive'], 0))->getType();
+    $result = match ($argv[2]) {
+        'names' => ReflectionType::getTypeNames($type, Target::class),
+        'contains' => ReflectionType::contains($type, Base::class, Target::class),
+    };
+    echo json_encode($result, JSON_THROW_ON_ERROR);
+    PHP;
+    expect(withoutApplicationAutoload($script, $operation))->toBe($operation === 'names' ? ['Base'] : true);
+})->with(['names', 'contains']);
+
+test('reflect shares callable handles until a clear and keeps fresh lookups independent', function (bool $closure): void {
+    $route = $closure ? static fn (): int => 42 : new Handler();
+    Reflection::clearReflectors();
+    try {
+        $first = Reflection::reflect($route);
+        expect($first)->toBeInstanceOf($closure ? ReflectionFunction::class : ReflectionMethod::class)
+            ->and(Reflection::reflect($route))->toBe($first)
+            ->and(Reflection::callable($route))->toBe($first)
+            ->and(Reflection::tryCallable($route, cached: false))->not->toBe($first)
+            ->and(Reflection::tryCallable($route))->toBe($first);
+
+        Reflection::clearReflectors();
+        $second = Reflection::callable($route);
+        expect($second)->not->toBe($first)
+            ->and(Reflection::reflect($route))->toBe($second)
+            ->and(Reflection::tryCallable($route))->toBe($second);
+    } finally {
+        Reflection::clearReflectors();
+    }
+})->with(['closure' => true, 'invokable object' => false]);
+
+test('the first lookup of a loaded function needs no application autoloader', function (): void {
+    $script = <<<'PHP'
+    $function = Reflection::callable('strlen');
+    echo json_encode([$function->getName(), $function === Reflection::callable('STRLEN')], JSON_THROW_ON_ERROR);
+    PHP;
+    expect(withoutApplicationAutoload($script))->toBe(['strlen', true]);
+});
+
+test('the first reflection of an existing object leaves application autoloaders idle', function (): void {
+    $script = <<<'PHP'
+    $object = new stdClass();
+    $first = Reflection::object($object);
+    Reflection::clearReflectors();
+    $second = Reflection::object($object);
+    echo json_encode([$first->getName(), $first !== $second, $second === Reflection::object($object)], JSON_THROW_ON_ERROR);
+    PHP;
+    expect(withoutApplicationAutoload($script))->toBe(['stdClass', true, true]);
+});
+
+test('the first reflection of a loaded callable leaves application autoloaders idle', function (string $kind): void {
+    $script = <<<'PHP'
+    final class Target {
+        public static function run(): void {}
+        public function __invoke(): void {}
+    }
+    $route = match ($argv[2]) {
+        'closure' => static fn () => 1,
+        'method' => [Target::class, 'run'],
+        'invokable' => new Target(),
+    };
+    $first = Reflection::callable($route);
+    $name = $first->isClosure() ? 'closure' : $first->getName();
+    echo json_encode([$name, $first === Reflection::tryCallable($route)], JSON_THROW_ON_ERROR);
+    PHP;
+    expect(withoutApplicationAutoload($script, $kind))->toBe([match ($kind) {
+        'closure' => 'closure',
+        'method' => 'run',
+        'invokable' => '__invoke',
+    }, true]);
+})->with(['closure', 'method', 'invokable']);
+
+test('clearing and looking up an already loaded class leaves application autoloaders idle', function (): void {
+    $script = <<<'PHP'
+    final class Target {}
+    Reflection::clearReflectors();
+    $first = Reflection::class(Target::class);
+    Reflection::clearReflectors();
+    $second = Reflection::class(Target::class);
+    echo json_encode([$first->getName(), $second->getName(), $first !== $second], JSON_THROW_ON_ERROR);
+    PHP;
+    expect(withoutApplicationAutoload($script))->toBe(['Target', 'Target', true]);
+});
+
+test('the first magic closure reports a missing signature without application autoload', function (): void {
+    $script = <<<'PHP'
+    final class Target {
+        public function __call(string $name, array $arguments): void {}
+    }
+    $route = Closure::fromCallable([new Target(), 'missing']);
+    try {
+        Reflection::callable($route);
+        echo 'false';
+    } catch (InvalidArgumentException $exception) {
+        echo json_encode(str_contains($exception->getMessage(), 'magic dispatch'), JSON_THROW_ON_ERROR);
+    }
+    PHP;
+    expect(withoutApplicationAutoload($script))->toBeTrue();
+});
+
+test('the first deep lookup of loaded declarations leaves application autoloaders idle', function (string $operation): void {
+    $script = <<<'PHP'
+    #[Attribute]
+    final class Tag {}
+    final class Target {
+        #[Tag]
+        public function run(): void {}
+    }
+    $target = Reflection::class(Target::class);
+    Reflection::clearReflectors();
+    $found = match ($argv[2]) {
+        'has' => Reflection::hasDeepMetadata($target, Tag::class),
+        'first' => Reflection::getFirstDeepMetadata($target, Tag::class) instanceof Tag,
+        'all' => Reflection::getDeepMetadata($target, Tag::class)['Target::run()'][0] instanceof Tag,
+    };
+    echo json_encode($found, JSON_THROW_ON_ERROR);
+    PHP;
+    expect(withoutApplicationAutoload($script, $operation))->toBeTrue();
+})->with(['has', 'first', 'all']);
+
+test('the first metadata read preserves the supplied declaration', function (string $operation): void {
+    $script = <<<'PHP'
+    use Componenta\Reflection\Reflection;
+
+    require $argv[1];
+    #[Attribute] final class Tag {
+        public function __construct(public string $value) {}
+    }
+    #[Tag('original')] final class Original {}
+    #[Tag('other')] final class Other {}
+
+    if ($argv[2] === 'subclass') {
+        Reflection::clearReflectors();
+        $source = new class(Original::class) extends ReflectionClass {};
+        $operation = 'getFirstDeepMetadata';
+    } else {
+        $source = new ReflectionClass(Original::class);
+        $operation = $argv[2];
+    }
+    spl_autoload_register(static function () use ($source): void {
+        $source->__construct(Other::class);
+    }, prepend: true);
+    echo json_encode(Reflection::$operation($source, Tag::class)->value, JSON_THROW_ON_ERROR);
+    PHP;
+    expect(inFreshProcess($script, $operation))->toBe('original');
+})->with(['getFirstMetadata', 'getFirstDeepMetadata', 'subclass']);
+
+test('a snapshot keeps the supplied subclass declaration after clearing reflectors', function (): void {
+    $script = <<<'PHP'
+    use Componenta\Reflection\Reflection;
+    use Componenta\Reflection\ReflectorSnapshot;
+
+    require $argv[1];
+    final class Original {}
+    final class Other {}
+
+    ReflectorSnapshot::classDeclaration(new ReflectionClass(Original::class));
+    Reflection::clearReflectors();
+    $source = new class(Original::class) extends ReflectionClass {};
+    spl_autoload_register(static function () use ($source): void {
+        $source->__construct(Other::class);
+    }, prepend: true);
+    echo json_encode(ReflectorSnapshot::classDeclaration($source)->getName(), JSON_THROW_ON_ERROR);
+    PHP;
+    expect(inFreshProcess($script))->toBe('Original');
+});
+
+test('the first closure classification preserves the supplied function', function (string $operation): void {
+    $script = <<<'PHP'
+    use Componenta\Reflection\CallableInspector;
+
+    require $argv[1];
+    final class Target {
+        public function __call(string $method, array $args): void {}
+    }
+
+    $closure = $argv[2] === 'isMagicClosure'
+        ? Closure::fromCallable([new Target(), 'missing'])
+        : static fn () => 42;
+    $source = new ReflectionFunction($closure);
+    spl_autoload_register(static function () use ($source): void {
+        $source->__construct('strlen');
+    }, prepend: true);
+    echo json_encode(CallableInspector::{$argv[2]}($source), JSON_THROW_ON_ERROR);
+    PHP;
+    expect(inFreshProcess($script, $operation))->toBeTrue();
+})->with(['isClosureDeclaration', 'isMagicClosure']);
+
+test('a method published during autoload after a cache clear stays shared', function (string $operation): void {
+    $alias = __NAMESPACE__ . '\\LateHandler_' . bin2hex(random_bytes(5));
+    $route = [$alias, 'run'];
+    $inside = null;
+    $loader = static function (string $name) use ($alias, $route, &$inside): void {
+        if ($name === $alias) {
+            class_alias(Handler::class, $alias);
+            Reflection::clearReflectors();
+            $inside = Reflection::callable($route);
+        }
+    };
+    spl_autoload_register($loader);
+    try {
+        $outer = Reflection::$operation($route);
+    } finally {
+        spl_autoload_unregister($loader);
+    }
+
+    expect($inside)->toBeInstanceOf(ReflectionMethod::class)
+        ->and($outer)->toBe($inside)
+        ->and(Reflection::callable($route))->toBe($inside);
+})->with(['reflect', 'callable', 'tryCallable']);
 
 test('detaches referenced callable slots before autoload and preserves key order', function (bool $capture): void {
     $alias = __NAMESPACE__ . '\\Deferred_' . bin2hex(random_bytes(5));

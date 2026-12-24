@@ -11,20 +11,47 @@ case, and reports median nanoseconds per operation. Optional arguments after
 the candidate path select the odd sample count and iteration count.
 
 Warm cases include the public callable, reflection, object, class, type
-inspection/coercion and metadata APIs. Cold-reset cases include the cost of
-clearing caches. The benchmark reports observations, not timing-dependent
-test assertions. Run under the same PHP binary and settings on a quiet host.
+inspection/coercion and metadata APIs. The direct metadata cases measure
+all attributes, a named list, the first instance and a presence check
+separately. Cold-reset cases include the cost of
+clearing caches. `clear.repeated` times repeated clears after all caches have
+been used. `clear.mixed` also looks up a class, a function, a method and
+both direct and deep attributes on every iteration. Run under the same PHP
+binary and settings on a quiet host.
 
-The optional GitHub Actions benchmark workflow accepts a baseline ref and
-runs the comparison on PHP 8.4 and 8.5. Its push trigger is restricted to
-changes to the benchmark itself; ordinary library changes do not incur
-benchmark runtime.
+The [benchmark workflow](../.github/workflows/benchmark.yml) accepts a baseline
+ref for manual runs on PHP 8.4 and 8.5. It also runs on pushes that change
+`src/**`, `benchmarks/**` or the workflow file itself.
+
+## Composer startup
+
+    php -d opcache.enable_cli=0 benchmarks/startup.php /path/to/baseline
+    php -d opcache.enable_cli=0 benchmarks/startup.php .
+
+Use the same production dependencies and PHP settings in both directories.
+Each fresh process measures only the time to load Composer and the increase
+in live and peak PHP memory before the first API call. Repeat both commands
+in alternating order and compare medians. To measure cold OPcache, enable
+it in an isolated CLI process. The separate OPcache byte count is null
+when the status API is unavailable or caching is disabled.
+
+## First use
+
+    php -d opcache.enable_cli=0 benchmarks/first-call.php /path/to/baseline
+    php -d opcache.enable_cli=0 benchmarks/first-call.php .
+
+Use fresh processes and alternate the two commands as for Composer startup.
+The times are cumulative from the start of autoloading through coercion of
+a `callable|array` input, lookup of `strlen` and the first attribute check.
+Memory measurements cover the same sequence. In the unified API suite,
+method snapshots and comparisons cover native reflectors, cached handles
+and caller-defined subclasses separately.
 
 ## Unified primitives and cache memory
 
     php benchmarks/di-primitives.php /path/to/di-checkout
     php benchmarks/cache-memory.php .
-    php benchmarks/cache-memory.php /path/to/baseline
+    php /path/to/baseline/benchmarks/cache-memory.php /path/to/baseline
 
 The DI comparison uses the actual source files at the pinned DI baseline
 commit e203077d12048936f078d37d1cf3badd661e1716, loaded without container
@@ -39,11 +66,14 @@ detaches referenced slots); comparisons of derived reflectors also include
 the stronger native-declaration guarantees of the unified implementation.
 Results do not measure complete DI resolution or execution.
 
+Run the cache memory script from the same checkout as the package it measures.
+It reads private cache sizes whose storage can change between revisions.
 The memory benchmark preloads 4096 real declarations and aliases before
 measurement, excludes the symbol table allocation, measures live bytes and
 cache entry counts, and reports the residual after clearReflectors().
-The miss scenarios distinguish unbounded symbol lookups from the bounded
-metadata-miss cache. Reported residual bytes include measurement bookkeeping
+The `metadata.has_misses` scenario checks direct attribute presence and stores
+no queries. The `metadata.first_misses` scenario exercises the bounded cache
+for attribute reads. Reported residual bytes include measurement bookkeeping
 and allocator effects, not automatically a leak. The benchmark generates
 only its own fixed, numbered declarations; it does not evaluate user input.
 
@@ -69,9 +99,9 @@ identity operation, since an existing Closure needs no further capture.
 The type suite checks named, nullable, union, intersection, DNF and
 relative types, including successful, impossible and ambiguous coercions.
 It checks each expected result before measurement. The unified API suite
-compares the same public operations and guarantees with the pinned
-previous unified revision, d437b94194666a8e1cd65932e14fae4ec169cda9.
-It complements, rather than replaces, the DI primitive comparison.
+compares the same public operations and guarantees with the revision pinned
+for `.benchmark-unified-baseline` in the workflow. It complements the DI
+primitive comparison.
 
 The comparison rejects missing cases, reordered cases, and non-positive or
 non-finite timing samples instead of silently comparing inconsistent runs.
