@@ -18,6 +18,7 @@ class MutationResultTest(unittest.TestCase):
             report.write_text('<testsuites><testcase classname="Fixture" name="contract"><failure/></testcase></testsuites>')
             self.assertEqual(classify(1, report, baseline)[0], "killed")
             self.assertEqual(classify(-9, report, baseline)[0], "inconclusive")
+            self.assertEqual(classify(255, report, baseline)[0], "inconclusive")
             self.assertEqual(classify(0, report, baseline)[0], "inconclusive")
             report.write_text('<testsuites><testcase classname="Fixture" name="other"><error/></testcase></testsuites>')
             self.assertEqual(classify(2, report, baseline)[0], "inconclusive")

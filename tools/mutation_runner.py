@@ -40,7 +40,8 @@ def run_suite(workspace, baseline=None):
     report = workspace / "mutation-junit.xml"
     report.unlink(missing_ok=True)
     command = [
-        "php", "-d", "opcache.enable_cli=0", "vendor/bin/pest",
+        # A non-terminating mutant must not consume the runner's entire memory.
+        "php", "-d", "opcache.enable_cli=0", "-d", "memory_limit=256M", "vendor/bin/pest",
         "--colors=never", "--do-not-cache-result", "--order-by=random",
         "--random-order-seed=" + SEED, "--log-junit=" + str(report),
     ]
@@ -96,6 +97,8 @@ def run_worker(workspace, mutants, controls, baseline):
         if state not in ("killed", "escaped"):
             row["diagnostics"] = diagnostics
         results.append(row)
+        if len(results) % 25 == 0:
+            print(f"{workspace.name}: {len(results)}/{len(mutants)} mutations", flush=True)
     return results
 
 
