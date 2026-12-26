@@ -145,19 +145,26 @@ test('integer conversion preserves the exact inclusive lower floating point boun
         ->and(ReflectionType::coerce($type, $minimum))->toBe(PHP_INT_MIN);
 });
 
-test('integer conversion checks the 32-bit floating boundaries before truncation', function (): void {
+test('integer conversion checks the native range at the 32-bit floating boundaries', function (): void {
     $type = intReflectionType();
 
-    expect(ReflectionType::coerce($type, 2147483647.0))->toBe(PHP_INT_MAX)
-        ->and(ReflectionType::coerce($type, 2147483646.5))->toBe(PHP_INT_MAX - 1)
-        ->and(ReflectionType::coerce($type, -2147483647.5))->toBe(PHP_INT_MIN + 1);
+    expect(ReflectionType::coerce($type, 2147483647.0))->toBe(2147483647)
+        ->and(ReflectionType::coerce($type, 2147483646.5))->toBe(2147483646)
+        ->and(ReflectionType::coerce($type, -2147483647.5))->toBe(-2147483647);
 
-    foreach ([2147483647.5, -2147483648.5] as $outside) {
-        expect(ReflectionType::match($type, $outside))->toBeFalse()
-            ->and(ReflectionType::canCoerce($type, $outside))->toBeFalse()
-            ->and(fn () => ReflectionType::coerce($type, $outside))->toThrow(InvalidArgumentException::class);
+    if (PHP_INT_SIZE === 4) {
+        foreach ([2147483647.5, -2147483648.5] as $outside) {
+            expect(ReflectionType::match($type, $outside))->toBeFalse()
+                ->and(ReflectionType::canCoerce($type, $outside))->toBeFalse()
+                ->and(fn () => ReflectionType::coerce($type, $outside))->toThrow(InvalidArgumentException::class);
+        }
+
+        return;
     }
-})->skip(PHP_INT_SIZE !== 4, 'Exercises the native 32-bit integer range.');
+
+    expect(ReflectionType::coerce($type, 2147483647.5))->toBe(2147483647)
+        ->and(ReflectionType::coerce($type, -2147483648.5))->toBe(-2147483648);
+});
 
 test('integer conversion preserves exponent padding and truncation at zero', function (string $value, int $expected): void {
     $type = intReflectionType();
