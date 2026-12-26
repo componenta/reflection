@@ -19,9 +19,11 @@ been used. `clear.mixed` also looks up a class, a function, a method and
 both direct and deep attributes on every iteration. Run under the same PHP
 binary and settings on a quiet host.
 
-The [benchmark workflow](../.github/workflows/benchmark.yml) accepts a baseline
-ref for manual runs on PHP 8.4 and 8.5. It also runs on pushes that change
-`src/**`, `benchmarks/**` or the workflow file itself.
+The [benchmark workflow](../.github/workflows/benchmark.yml) uses the pinned
+Reflection 3.1.2 release as its default baseline. Manual runs on PHP 8.4 and 8.5
+accept a different full commit SHA. The workflow checks that the two revisions
+differ and records both commits and installed dependency versions. It also runs
+on pushes that change `src/**`, `benchmarks/**` or the workflow file itself.
 
 ## Composer startup
 

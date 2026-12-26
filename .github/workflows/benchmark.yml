@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       baseline:
-        description: Baseline Git ref
-        required: true
-        default: main
+        description: Full commit SHA of the comparison baseline
+        required: false
+        default: bc08244209eb82f9467787f33ad19c16a07ff233
   push:
     paths:
       - 'src/**'
@@ -19,15 +19,30 @@ permissions:
 jobs:
   compare:
     runs-on: ubuntu-latest
+    env:
+      BENCHMARK_BASELINE: ${{ inputs.baseline || 'bc08244209eb82f9467787f33ad19c16a07ff233' }}
     strategy:
       fail-fast: false
       matrix:
         php: ['8.4', '8.5']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Validate the comparison revision
+        shell: bash
+        run: |
+          if [[ ! "$BENCHMARK_BASELINE" =~ ^[0-9a-f]{40}$ ]]; then
+            echo 'The baseline must be a full lowercase commit SHA.' >&2
+            exit 1
+          fi
+          candidate="$(git rev-parse HEAD)"
+          if [[ "$BENCHMARK_BASELINE" == "$candidate" ]]; then
+            echo 'The candidate and comparison baseline must be different commits.' >&2
+            exit 1
+          fi
+          printf 'Candidate %s\nBaseline %s\n' "$candidate" "$BENCHMARK_BASELINE"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ inputs.baseline || 'main' }}
+          ref: ${{ env.BENCHMARK_BASELINE }}
           path: .benchmark-baseline
       - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
         with:
@@ -36,6 +51,13 @@ jobs:
           tools: composer:v2
       - run: composer install --no-dev --no-interaction --prefer-dist
       - run: composer install --working-dir=.benchmark-baseline --no-dev --no-interaction --prefer-dist
+      - name: Record the two installed dependency sets
+        run: |
+          test "$(git -C .benchmark-baseline rev-parse HEAD)" = "$BENCHMARK_BASELINE"
+          echo 'Baseline dependencies'
+          composer show --working-dir=.benchmark-baseline --no-dev --format=json
+          echo 'Candidate dependencies'
+          composer show --no-dev --format=json
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: componenta/di
